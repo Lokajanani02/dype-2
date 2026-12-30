@@ -116,7 +116,7 @@
   let safeCorridorIndex = 1;
   let detectedCorridor = null;
 
-  // Patrolling sentries inside the underwater turbine pits
+  // Patrolling sentries (Level 1 uses first 2; Level 2 adds 2 more)
   const sentries = [
     {
       x: 245,
@@ -124,13 +124,14 @@
       minX: 175,
       maxX: 315,
       baseY: 295,
-      speed: 48,
+      speed: 42,
       dir: 1,
-      visionRange: 135,
-      halfAngle: 0.34,
+      visionRange: 128,
+      halfAngle: 0.3,
       alert: false,
       alertCooldown: 0,
       bobPhase: 0,
+      minLevel: 1,
     },
     {
       x: 755,
@@ -138,14 +139,52 @@
       minX: 685,
       maxX: 825,
       baseY: 295,
-      speed: 42,
+      speed: 38,
       dir: -1,
-      visionRange: 135,
-      halfAngle: 0.34,
+      visionRange: 128,
+      halfAngle: 0.3,
       alert: false,
       alertCooldown: 0,
       bobPhase: 2.1,
+      minLevel: 1,
     },
+    {
+      x: 470,
+      y: 192,
+      minX: 360,
+      maxX: 640,
+      baseY: 192,
+      speed: 62,
+      dir: 1,
+      visionRange: 132,
+      halfAngle: 0.32,
+      alert: false,
+      alertCooldown: 0,
+      bobPhase: 1.0,
+      minLevel: 2,
+    },
+    {
+      x: 530,
+      y: 408,
+      minX: 360,
+      maxX: 640,
+      baseY: 408,
+      speed: 58,
+      dir: -1,
+      visionRange: 132,
+      halfAngle: 0.32,
+      alert: false,
+      alertCooldown: 0,
+      bobPhase: 3.4,
+      minLevel: 2,
+    },
+  ];
+
+  // Level 2 split-corridor steel divider & baffle obstacles
+  const level2Obstacles = [
+    { x: 350, y: 268, w: 300, h: 64, label: "BULKHEAD" },
+    { x: 255, y: 152, w: 28, h: 68, label: "" },
+    { x: 710, y: 380, w: 28, h: 68, label: "" },
   ];
 
   function initAmbient() {
@@ -172,10 +211,13 @@
     }
   }
 
-  function resetGame() {
+  function resetGame(targetLevel = 1) {
     state.mode = "playing";
-    state.score = 0;
-    state.wave = 1;
+    state.level = targetLevel;
+    if (targetLevel === 1) {
+      state.score = 0;
+    }
+    state.wave = targetLevel;
     state.hull = 100;
     state.combo = 0;
     state.shake = 0;
@@ -204,13 +246,17 @@
     state.player.wheelSpeed = 0;
     state.player.torque = 0;
     state.player.hitCooldown = 0;
-    safeCorridorIndex = Math.floor(Math.random() * corridors.length);
+    safeCorridorIndex =
+      targetLevel === 2 ? (Math.random() < 0.5 ? 0 : 2) : Math.floor(Math.random() * corridors.length);
     detectedCorridor = null;
     for (const s of sentries) {
       s.alert = false;
       s.alertCooldown = 0;
     }
-    statusText.textContent = "ACTIVE SCAN // WEAPONS HOT";
+    statusText.textContent =
+      targetLevel === 2
+        ? "LEVEL 2 // SPLIT CORRIDORS ACTIVE"
+        : "ACTIVE SCAN // WEAPONS HOT";
   }
 
   function spawnEntity() {
@@ -331,8 +377,10 @@
 
   canvas.addEventListener("mousedown", (e) => {
     if (e.button !== 0) return;
-    if (state.mode === "title" || state.mode === "gameover" || state.mode === "levelcomplete") {
-      resetGame();
+    if (state.mode === "title" || state.mode === "gameover") {
+      resetGame(1);
+    } else if (state.mode === "levelcomplete") {
+      resetGame(state.level === 1 ? 2 : 1);
     } else {
       fireTorpedo();
     }
@@ -359,15 +407,17 @@
     }
 
     if (k === " " || k === "enter") {
-      if (state.mode === "title" || state.mode === "gameover" || state.mode === "levelcomplete") {
-        resetGame();
+      if (state.mode === "title" || state.mode === "gameover") {
+        resetGame(1);
+      } else if (state.mode === "levelcomplete") {
+        resetGame(state.level === 1 ? 2 : 1);
       } else if (k === " ") {
         fireTorpedo();
       }
     }
 
     if (k === "r") {
-      resetGame();
+      resetGame(state.level || 1);
     }
   });
 
@@ -424,6 +474,27 @@
     const marginBottom = 152;
     p.x = Math.max(marginLeft, Math.min(W - marginRight, p.x));
     p.baseY = Math.max(marginTop, Math.min(H - marginBottom, p.baseY));
+
+    // Solid obstacle collision for Level 2 split-corridor bulkhead & baffles
+    if (state.level === 2) {
+      const pr = 18;
+      for (const ob of level2Obstacles) {
+        const closestX = Math.max(ob.x, Math.min(p.x, ob.x + ob.w));
+        const closestY = Math.max(ob.y, Math.min(p.baseY, ob.y + ob.h));
+        const dx = p.x - closestX;
+        const dy = p.baseY - closestY;
+        const dist = Math.hypot(dx, dy);
+        if (dist < pr) {
+          if (Math.abs(dx) > Math.abs(dy)) {
+            p.x = dx >= 0 ? ob.x + ob.w + pr : ob.x - pr;
+            p.vx = 0;
+          } else {
+            p.baseY = dy >= 0 ? ob.y + ob.h + pr : ob.y - pr;
+            p.vy = 0;
+          }
+        }
+      }
+    }
 
     if (keys.has("q") || keys.has("-")) {
       state.periscope.targetRadius = Math.max(
@@ -484,16 +555,16 @@
     const accelRate = Math.abs(p.wheelSpeed - prevWheelSpeed) / Math.max(dt, 0.001);
     const reversing = wheelInput !== 0 && Math.sign(wheelInput) !== Math.sign(prevWheelSpeed) && Math.abs(prevWheelSpeed) > 1.2;
 
-    if (speedRatio > 0.45 || reversing || accelRate > 12) {
-      const gain = (speedRatio * 34 + (reversing ? 48 : 0) + (accelRate > 12 ? 12 : 0)) * dt;
+    if (speedRatio > 0.5 || reversing || accelRate > 14) {
+      const gain = (speedRatio * 26 + (reversing ? 36 : 0) + (accelRate > 14 ? 8 : 0)) * dt;
       p.torque = Math.min(100, p.torque + gain);
     } else {
-      // Controlled or low-speed movement reduces torque
-      const drain = (wheelInput === 0 ? 28 : 18) * dt;
+      // Controlled or low-speed movement reduces torque smoothly
+      const drain = (wheelInput === 0 ? 36 : 22) * dt;
       p.torque = Math.max(0, p.torque - drain);
     }
-    if (p.torque > 75 && Math.abs(p.wheelSpeed) > 2) {
-      state.shake = Math.max(state.shake, 1.4);
+    if (p.torque > 78 && Math.abs(p.wheelSpeed) > 2.2) {
+      state.shake = Math.max(state.shake, 1.0);
     }
 
     p.bubbleTimer -= dt;
@@ -527,9 +598,10 @@
       }
     }
 
-    // Update patrolling sentries inside turbine pits & check player detection
+    // Update patrolling sentries inside turbine pits & split corridors
     let anySentryAlert = false;
     for (const s of sentries) {
+      if ((s.minLevel || 1) > state.level) continue;
       s.x += s.speed * s.dir * dt;
       if (s.x >= s.maxX) {
         s.x = s.maxX;
@@ -746,7 +818,10 @@
           localStorage.setItem("dynamicPeriscopeHigh", String(state.highScore));
         }
         spawnExplosion(exitX, exitY, "#52ffd8", 30);
-        statusText.textContent = "LEVEL 1 COMPLETE // SAFE EXTRACTION CONFIRMED";
+        statusText.textContent =
+          state.level === 1
+            ? "LEVEL 1 COMPLETE // ENTERING LEVEL 2"
+            : "LEVEL 2 COMPLETE // MISSION ACCOMPLISHED";
       }
     }
   }
@@ -853,6 +928,7 @@
 
   function drawSentries(bright) {
     for (const s of sentries) {
+      if ((s.minLevel || 1) > state.level) continue;
       const facing = s.dir > 0 ? 0 : Math.PI;
       ctx.save();
       ctx.translate(s.x, s.y);
@@ -916,6 +992,31 @@
         ctx.fillText("! DETECTED !", 0, -18);
       }
 
+      ctx.restore();
+    }
+  }
+
+  function drawLevel2Obstacles() {
+    if (state.level !== 2) return;
+    for (const ob of level2Obstacles) {
+      ctx.save();
+      ctx.fillStyle = "#0e2932";
+      ctx.strokeStyle = "#3b7582";
+      ctx.lineWidth = 2;
+      ctx.fillRect(ob.x, ob.y, ob.w, ob.h);
+      ctx.strokeRect(ob.x, ob.y, ob.w, ob.h);
+
+      // Industrial hazard stripes on bulkhead ends
+      ctx.fillStyle = "rgba(245, 197, 66, 0.45)";
+      ctx.fillRect(ob.x + 2, ob.y + 2, 6, ob.h - 4);
+      ctx.fillRect(ob.x + ob.w - 8, ob.y + 2, 6, ob.h - 4);
+
+      if (ob.label) {
+        ctx.fillStyle = "#7ea3ae";
+        ctx.font = "bold 11px Consolas, monospace";
+        ctx.textAlign = "center";
+        ctx.fillText(ob.label, ob.x + ob.w / 2, ob.y + ob.h / 2 + 4);
+      }
       ctx.restore();
     }
   }
@@ -1234,6 +1335,7 @@
     ctx.clip();
 
     drawBackground(true);
+    drawLevel2Obstacles();
     drawCorridors();
     drawSentries(true);
     drawEntities(true);
@@ -1450,7 +1552,7 @@
     ctx.font = "bold 13px Consolas, monospace";
     ctx.fillStyle = "#c8f2ec";
     ctx.fillText(`SCORE  ${String(state.score).padStart(5, "0")}`, 20, 28);
-    ctx.fillText(`WAVE   ${state.wave}`, 20, 48);
+    ctx.fillText(`LVL ${state.level}  //  W${state.wave}`, 20, 48);
 
     ctx.textAlign = "right";
     ctx.fillText(`HIGH   ${String(state.highScore).padStart(5, "0")}`, W - 20, 28);
@@ -1786,11 +1888,27 @@
     }
 
     drawBackground(false);
+    drawLevel2Obstacles();
     drawSentries(false);
     drawEntities(false);
     drawTorpedoesAndEffects();
     drawPeriscopeLens();
     drawPlayer();
+
+    // Subtle always-visible EXIT beacon so the player can orient toward the objective
+    if (state.mode === "playing") {
+      const safe = corridors[safeCorridorIndex];
+      const ex = W - 122;
+      const ey = safe.y + safe.h / 2;
+      const pulse = 0.35 + 0.3 * Math.sin(state.time * 3.8);
+      ctx.save();
+      ctx.strokeStyle = `rgba(82, 255, 216, ${pulse})`;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(ex, ey, 28, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
 
     if (state.flash > 0) {
       ctx.fillStyle = `rgba(255, 90, 54, ${state.flash * 0.28})`;
@@ -1806,10 +1924,14 @@
         "[ CLICK OR PRESS SPACE TO DEPLOY ]"
       );
     } else if (state.mode === "levelcomplete") {
+      const nextMsg =
+        state.level === 1
+          ? "[ CLICK OR PRESS SPACE FOR LEVEL 2 ]"
+          : "[ CLICK OR PRESS SPACE TO PLAY AGAIN ]";
       drawOverlay(
-        "LEVEL 1 COMPLETE",
+        `LEVEL ${state.level} COMPLETE`,
         `SCORE: ${state.score}   |   HULL: ${state.hull}%   |   BEST: ${state.highScore}`,
-        "[ CLICK OR PRESS SPACE / R TO PLAY AGAIN ]"
+        nextMsg
       );
     } else if (state.mode === "gameover") {
       drawOverlay(
