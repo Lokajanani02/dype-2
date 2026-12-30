@@ -8,8 +8,9 @@
 
   // Game state
   const state = {
-    mode: "title", // "title" | "playing" | "levelcomplete" | "gameover"
+    mode: "title", // "title" | "playing" | "paused" | "transition" | "levelcomplete" | "win" | "gameover"
     level: 1,
+    transitionTimer: 0,
     score: 0,
     highScore: Number(localStorage.getItem("dynamicPeriscopeHigh") || 0),
     wave: 1,
@@ -384,11 +385,13 @@
 
   canvas.addEventListener("mousedown", (e) => {
     if (e.button !== 0) return;
-    if (state.mode === "title" || state.mode === "gameover") {
+    if (state.mode === "title" || state.mode === "gameover" || state.mode === "win") {
       resetGame(1);
     } else if (state.mode === "levelcomplete") {
-      resetGame(state.level === 1 ? 2 : 1);
-    } else {
+      state.mode = "transition";
+      state.transitionTimer = 1.2;
+      statusText.textContent = "TRANSITIONING TO LEVEL 2...";
+    } else if (state.mode === "playing") {
       fireTorpedo();
     }
   });
@@ -413,12 +416,25 @@
       e.preventDefault();
     }
 
+    if (k === "p" || k === "escape") {
+      if (state.mode === "playing") {
+        state.mode = "paused";
+        statusText.textContent = "PAUSED // PRESS P OR ESC TO RESUME";
+      } else if (state.mode === "paused") {
+        state.mode = "playing";
+        statusText.textContent = "ACTIVE SCAN // WEAPONS HOT";
+      }
+      return;
+    }
+
     if (k === " " || k === "enter") {
-      if (state.mode === "title" || state.mode === "gameover") {
+      if (state.mode === "title" || state.mode === "gameover" || state.mode === "win") {
         resetGame(1);
       } else if (state.mode === "levelcomplete") {
-        resetGame(state.level === 1 ? 2 : 1);
-      } else if (k === " ") {
+        state.mode = "transition";
+        state.transitionTimer = 1.2;
+        statusText.textContent = "TRANSITIONING TO LEVEL 2...";
+      } else if (k === " " && state.mode === "playing") {
         fireTorpedo();
       }
     }
@@ -434,6 +450,15 @@
 
   function update(dt) {
     state.time += dt;
+
+    if (state.mode === "transition") {
+      state.transitionTimer -= dt;
+      if (state.transitionTimer <= 0) {
+        resetGame(2);
+      }
+      return;
+    }
+    if (state.mode === "paused") return;
 
     // Ambient bubbles & sediment always move
     for (const b of bubbles) {
@@ -828,7 +853,7 @@
       const exitX = W - 122;
       const exitY = safe.y + safe.h / 2;
       if (exitUnlocked && Math.hypot(p.x - exitX, p.y - exitY) <= 46) {
-        state.mode = "levelcomplete";
+        state.mode = state.level === 1 ? "levelcomplete" : "win";
         state.score += 500 + state.hull * 5;
         if (state.score > state.highScore) {
           state.highScore = state.score;
@@ -1947,15 +1972,36 @@
         "Scan the trench. Zoom to lock targets. Fire torpedoes.",
         "[ CLICK OR PRESS SPACE TO DEPLOY ]"
       );
-    } else if (state.mode === "levelcomplete") {
-      const nextMsg =
-        state.level === 1
-          ? "[ CLICK OR PRESS SPACE FOR LEVEL 2 ]"
-          : "[ CLICK OR PRESS SPACE TO PLAY AGAIN ]";
+    } else if (state.mode === "paused") {
       drawOverlay(
-        `LEVEL ${state.level} COMPLETE`,
+        "PAUSED",
+        "Take a breather. Your progress is saved.",
+        "[ PRESS P OR ESC TO RESUME ]"
+      );
+    } else if (state.mode === "transition") {
+      const a = Math.sin((1 - state.transitionTimer / 1.2) * Math.PI);
+      ctx.save();
+      ctx.fillStyle = `rgba(2, 10, 14, ${0.45 + 0.45 * a})`;
+      ctx.fillRect(0, 0, W, H);
+      ctx.textAlign = "center";
+      ctx.fillStyle = "#52ffd8";
+      ctx.font = "bold 32px Consolas, monospace";
+      ctx.fillText("ENTERING LEVEL 2", W / 2, H / 2 - 12);
+      ctx.fillStyle = "#b8dfe5";
+      ctx.font = "14px Consolas, monospace";
+      ctx.fillText("SPLIT CORRIDORS // SCAN BOTH LANES TO UNLOCK EXIT", W / 2, H / 2 + 22);
+      ctx.restore();
+    } else if (state.mode === "levelcomplete") {
+      drawOverlay(
+        "LEVEL 1 COMPLETE",
         `SCORE: ${state.score}   |   HULL: ${state.hull}%   |   BEST: ${state.highScore}`,
-        nextMsg
+        "[ CLICK OR PRESS SPACE FOR LEVEL 2 ]"
+      );
+    } else if (state.mode === "win") {
+      drawOverlay(
+        "YOU WIN!",
+        `FINAL SCORE: ${state.score}   |   HULL: ${state.hull}%   |   BEST: ${state.highScore}`,
+        "[ CLICK OR PRESS SPACE TO PLAY AGAIN ]"
       );
     } else if (state.mode === "gameover") {
       drawOverlay(
