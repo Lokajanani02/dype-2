@@ -45,6 +45,7 @@
       bubbleTimer: 0,
       wheelAngle: 0,
       wheelSpeed: 0,
+      hitCooldown: 0,
     },
   };
 
@@ -199,6 +200,7 @@
     state.player.vy = 0;
     state.player.wheelAngle = 0;
     state.player.wheelSpeed = 0;
+    state.player.hitCooldown = 0;
     safeCorridorIndex = Math.floor(Math.random() * corridors.length);
     detectedCorridor = null;
     for (const s of sentries) {
@@ -412,11 +414,11 @@
     p.x += p.vx * dt;
     p.baseY += p.vy * dt;
 
-    // Keep player strictly within canvas boundaries
-    const marginLeft = 36;
-    const marginRight = 48;
-    const marginTop = 46;
-    const marginBottom = 50;
+    // Keep player strictly within playable chamber (solid rocky walls & pipes)
+    const marginLeft = 104;
+    const marginRight = 110;
+    const marginTop = 152;
+    const marginBottom = 152;
     p.x = Math.max(marginLeft, Math.min(W - marginRight, p.x));
     p.baseY = Math.max(marginTop, Math.min(H - marginBottom, p.baseY));
 
@@ -519,6 +521,21 @@
 
       if (s.alertCooldown > 0) s.alertCooldown -= dt;
 
+      // Direct physical collision between player and sentry
+      const colDist = Math.hypot(p.x - s.x, p.y - s.y);
+      if (colDist < 34 && state.mode === "playing" && p.hitCooldown <= 0) {
+        state.hull = Math.max(0, state.hull - 15);
+        state.combo = 0;
+        state.flash = 0.7;
+        state.shake = Math.max(state.shake, 10);
+        p.hitCooldown = 0.85;
+        const pushX = (p.x - s.x) / (colDist || 1);
+        const pushY = (p.y - s.y) / (colDist || 1);
+        p.vx += pushX * 260;
+        p.vy += pushY * 220;
+        spawnExplosion((p.x + s.x) / 2, (p.y + s.y) / 2, "#ff6844", 16);
+      }
+
       // Check if player is inside sentry vision cone
       const dx = p.x - s.x;
       const dy = p.y - s.y;
@@ -540,10 +557,35 @@
         }
       }
     }
+    if (p.hitCooldown > 0) p.hitCooldown -= dt;
+
     if (state.mode === "playing") {
+      // Collision detection between player and moving entities (subs, mines, data pods)
+      for (let i = entities.length - 1; i >= 0; i--) {
+        const e = entities[i];
+        const hitR = e.kind === "sub" ? 36 : e.r + 18;
+        if (Math.hypot(p.x - e.x, p.y - e.y) <= hitR) {
+          entities.splice(i, 1);
+          if (e.kind === "pod") {
+            state.score += e.points;
+            state.hull = Math.min(100, state.hull + 10);
+            spawnExplosion(e.x, e.y, "#3be8d0", 16);
+          } else if (p.hitCooldown <= 0) {
+            const dmg = e.kind === "mine" ? 18 : 12;
+            state.hull = Math.max(0, state.hull - dmg);
+            state.combo = 0;
+            state.flash = 0.75;
+            state.shake = Math.max(state.shake, 11);
+            p.hitCooldown = 0.75;
+            spawnExplosion(e.x, e.y, e.kind === "mine" ? "#f5c542" : "#ff6844", 22);
+          }
+        }
+      }
       statusText.textContent = anySentryAlert
         ? "WARNING // SENTRY DETECTION ACTIVE"
-        : "ACTIVE SCAN // WEAPONS HOT";
+        : p.hitCooldown > 0
+          ? "ALERT // HULL IMPACT DETECTED"
+          : "ACTIVE SCAN // WEAPONS HOT";
     }
 
     if (state.shake > 0) state.shake = Math.max(0, state.shake - 22 * dt);
