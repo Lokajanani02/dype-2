@@ -113,6 +113,38 @@
   let safeCorridorIndex = 1;
   let detectedCorridor = null;
 
+  // Patrolling sentries inside the underwater turbine pits
+  const sentries = [
+    {
+      x: 245,
+      y: 295,
+      minX: 175,
+      maxX: 315,
+      baseY: 295,
+      speed: 48,
+      dir: 1,
+      visionRange: 135,
+      halfAngle: 0.34,
+      alert: false,
+      alertCooldown: 0,
+      bobPhase: 0,
+    },
+    {
+      x: 755,
+      y: 295,
+      minX: 685,
+      maxX: 825,
+      baseY: 295,
+      speed: 42,
+      dir: -1,
+      visionRange: 135,
+      halfAngle: 0.34,
+      alert: false,
+      alertCooldown: 0,
+      bobPhase: 2.1,
+    },
+  ];
+
   function initAmbient() {
     bubbles.length = 0;
     sediment.length = 0;
@@ -169,6 +201,10 @@
     state.player.wheelSpeed = 0;
     safeCorridorIndex = Math.floor(Math.random() * corridors.length);
     detectedCorridor = null;
+    for (const s of sentries) {
+      s.alert = false;
+      s.alertCooldown = 0;
+    }
     statusText.textContent = "ACTIVE SCAN // WEAPONS HOT";
   }
 
@@ -468,6 +504,48 @@
       }
     }
 
+    // Update patrolling sentries inside turbine pits & check player detection
+    let anySentryAlert = false;
+    for (const s of sentries) {
+      s.x += s.speed * s.dir * dt;
+      if (s.x >= s.maxX) {
+        s.x = s.maxX;
+        s.dir = -1;
+      } else if (s.x <= s.minX) {
+        s.x = s.minX;
+        s.dir = 1;
+      }
+      s.y = s.baseY + Math.sin(state.time * 2.2 + s.bobPhase) * 8;
+
+      if (s.alertCooldown > 0) s.alertCooldown -= dt;
+
+      // Check if player is inside sentry vision cone
+      const dx = p.x - s.x;
+      const dy = p.y - s.y;
+      const dist = Math.hypot(dx, dy);
+      const facingAngle = s.dir > 0 ? 0 : Math.PI;
+      const angleToPlayer = Math.atan2(dy, dx);
+      let diff = angleToPlayer - facingAngle;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+
+      s.alert = dist <= s.visionRange && Math.abs(diff) <= s.halfAngle;
+      if (s.alert) {
+        anySentryAlert = true;
+        if (s.alertCooldown <= 0 && state.mode === "playing") {
+          state.hull = Math.max(0, state.hull - 8);
+          state.flash = 0.45;
+          state.shake = Math.max(state.shake, 5);
+          s.alertCooldown = 0.9;
+        }
+      }
+    }
+    if (state.mode === "playing") {
+      statusText.textContent = anySentryAlert
+        ? "WARNING // SENTRY DETECTION ACTIVE"
+        : "ACTIVE SCAN // WEAPONS HOT";
+    }
+
     if (state.shake > 0) state.shake = Math.max(0, state.shake - 22 * dt);
     if (state.flash > 0) state.flash = Math.max(0, state.flash - 2.6 * dt);
 
@@ -691,6 +769,75 @@
     ctx.stroke();
 
     ctx.restore();
+  }
+
+  function drawSentries(bright) {
+    for (const s of sentries) {
+      const facing = s.dir > 0 ? 0 : Math.PI;
+      ctx.save();
+      ctx.translate(s.x, s.y);
+
+      // Forward vision cone
+      const coneColor = s.alert
+        ? "rgba(255, 86, 56, 0.28)"
+        : bright
+          ? "rgba(245, 197, 66, 0.18)"
+          : "rgba(245, 197, 66, 0.08)";
+      ctx.fillStyle = coneColor;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.arc(0, 0, s.visionRange, facing - s.halfAngle, facing + s.halfAngle);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.strokeStyle = s.alert
+        ? "rgba(255, 96, 64, 0.8)"
+        : bright
+          ? "rgba(245, 197, 66, 0.35)"
+          : "rgba(245, 197, 66, 0.14)";
+      ctx.lineWidth = s.alert ? 1.8 : 1;
+      ctx.stroke();
+
+      // Sentry drone chassis
+      ctx.save();
+      ctx.scale(s.dir, 1);
+
+      // Rear thruster glow
+      const thrust = 0.65 + 0.35 * Math.sin(state.time * 16 + s.bobPhase);
+      ctx.fillStyle = s.alert ? "#ff5e3a" : `rgba(82, 255, 216, ${thrust})`;
+      ctx.beginPath();
+      ctx.moveTo(-14, -4);
+      ctx.lineTo(-22 - thrust * 4, 0);
+      ctx.lineTo(-14, 4);
+      ctx.closePath();
+      ctx.fill();
+
+      // Body shell
+      ctx.fillStyle = bright ? "#24434d" : "#0e1f26";
+      ctx.strokeStyle = s.alert ? "#ff6844" : "#f5c542";
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.roundRect(-14, -9, 28, 18, 7);
+      ctx.fill();
+      ctx.stroke();
+
+      // Glowing sensor eye
+      ctx.fillStyle = s.alert ? "#ff4c2e" : "#f5c542";
+      ctx.beginPath();
+      ctx.arc(9, 0, 4, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.restore();
+
+      if (s.alert) {
+        ctx.fillStyle = "#ff704d";
+        ctx.font = "bold 11px Consolas, monospace";
+        ctx.textAlign = "center";
+        ctx.fillText("! DETECTED !", 0, -18);
+      }
+
+      ctx.restore();
+    }
   }
 
   function drawBackground(bright) {
@@ -1008,6 +1155,7 @@
 
     drawBackground(true);
     drawCorridors();
+    drawSentries(true);
     drawEntities(true);
     drawTorpedoesAndEffects();
 
@@ -1494,6 +1642,7 @@
     }
 
     drawBackground(false);
+    drawSentries(false);
     drawEntities(false);
     drawTorpedoesAndEffects();
     drawPeriscopeLens();
