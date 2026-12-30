@@ -8,7 +8,8 @@
 
   // Game state
   const state = {
-    mode: "title", // "title" | "playing" | "gameover"
+    mode: "title", // "title" | "playing" | "levelcomplete" | "gameover"
+    level: 1,
     score: 0,
     highScore: Number(localStorage.getItem("dynamicPeriscopeHigh") || 0),
     wave: 1,
@@ -330,7 +331,7 @@
 
   canvas.addEventListener("mousedown", (e) => {
     if (e.button !== 0) return;
-    if (state.mode === "title" || state.mode === "gameover") {
+    if (state.mode === "title" || state.mode === "gameover" || state.mode === "levelcomplete") {
       resetGame();
     } else {
       fireTorpedo();
@@ -358,7 +359,7 @@
     }
 
     if (k === " " || k === "enter") {
-      if (state.mode === "title" || state.mode === "gameover") {
+      if (state.mode === "title" || state.mode === "gameover" || state.mode === "levelcomplete") {
         resetGame();
       } else if (k === " ") {
         fireTorpedo();
@@ -727,9 +728,26 @@
       }
     }
 
-    if (state.hull <= 0) {
+      if (state.hull <= 0) {
       state.mode = "gameover";
       statusText.textContent = "HULL BREACH // PRESS R TO REDEPLOY";
+    }
+
+    // Level 1 Objective: Reach the exit point at the end of the safe corridor
+    if (state.mode === "playing") {
+      const safe = corridors[safeCorridorIndex];
+      const exitX = W - 122;
+      const exitY = safe.y + safe.h / 2;
+      if (Math.hypot(p.x - exitX, p.y - exitY) <= 46) {
+        state.mode = "levelcomplete";
+        state.score += 500 + state.hull * 5;
+        if (state.score > state.highScore) {
+          state.highScore = state.score;
+          localStorage.setItem("dynamicPeriscopeHigh", String(state.highScore));
+        }
+        spawnExplosion(exitX, exitY, "#52ffd8", 30);
+        statusText.textContent = "LEVEL 1 COMPLETE // SAFE EXTRACTION CONFIRMED";
+      }
     }
   }
 
@@ -1382,6 +1400,49 @@
       }
       ctx.restore();
     }
+
+    // Exit point at the end of the safe corridor
+    const safe = corridors[safeCorridorIndex];
+    const ex = W - 122;
+    const ey = safe.y + safe.h / 2;
+    const pulse = 0.72 + 0.28 * Math.sin(state.time * 4.2);
+
+    ctx.save();
+    ctx.translate(ex, ey);
+    const glow = ctx.createRadialGradient(0, 0, 6, 0, 0, 42);
+    glow.addColorStop(0, `rgba(82, 255, 216, ${0.42 * pulse})`);
+    glow.addColorStop(1, "rgba(82, 255, 216, 0)");
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(0, 0, 42, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Rotating outer hatch ring
+    ctx.save();
+    ctx.rotate(state.time * 1.1);
+    ctx.strokeStyle = "#52ffd8";
+    ctx.lineWidth = 2.5;
+    ctx.setLineDash([10, 6]);
+    ctx.beginPath();
+    ctx.arc(0, 0, 26, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.restore();
+
+    // Inner portal core
+    ctx.fillStyle = "rgba(18, 92, 88, 0.85)";
+    ctx.strokeStyle = "#b8fff0";
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.arc(0, 0, 17, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = "#e8fff9";
+    ctx.font = "bold 10px Consolas, monospace";
+    ctx.textAlign = "center";
+    ctx.fillText("EXIT", 0, 4);
+    ctx.restore();
   }
 
   function drawHUD() {
@@ -1743,6 +1804,12 @@
         "DYNAMIC PERISCOPE",
         "Scan the trench. Zoom to lock targets. Fire torpedoes.",
         "[ CLICK OR PRESS SPACE TO DEPLOY ]"
+      );
+    } else if (state.mode === "levelcomplete") {
+      drawOverlay(
+        "LEVEL 1 COMPLETE",
+        `SCORE: ${state.score}   |   HULL: ${state.hull}%   |   BEST: ${state.highScore}`,
+        "[ CLICK OR PRESS SPACE / R TO PLAY AGAIN ]"
       );
     } else if (state.mode === "gameover") {
       drawOverlay(
