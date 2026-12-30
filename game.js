@@ -34,6 +34,14 @@
       maxRadius: 210,
       zoom: 1.0,
     },
+    player: {
+      x: 112,
+      baseY: 315,
+      y: 315,
+      aimAngle: 0,
+      recoil: 0,
+      bubbleTimer: 0,
+    },
   };
 
   const keys = new Set();
@@ -215,8 +223,9 @@
     if (state.mode !== "playing") return;
     if (state.fireCooldown > 0 || state.ammo <= 0) return;
 
-    const startX = W / 2;
-    const startY = H - 22;
+    const nozzleDist = 42;
+    const startX = state.player.x + 12 + Math.cos(state.player.aimAngle) * nozzleDist;
+    const startY = state.player.y - 4 + Math.sin(state.player.aimAngle) * nozzleDist;
     const tx = state.periscope.x;
     const ty = state.periscope.y;
     const dx = tx - startX;
@@ -236,6 +245,7 @@
 
     state.ammo -= 1;
     state.fireCooldown = 0.22;
+    state.player.recoil = 8;
     state.shake = Math.max(state.shake, 4);
     ripples.push({
       x: startX,
@@ -351,6 +361,32 @@
     state.periscope.radius += (state.periscope.targetRadius - state.periscope.radius) * smooth;
     state.periscope.zoom =
       1 + ((state.periscope.maxRadius - state.periscope.radius) / (state.periscope.maxRadius - state.periscope.minRadius)) * 1.4;
+
+    // Update player explorer floating, aim tracking & breathing bubbles
+    const p = state.player;
+    p.y = p.baseY + Math.sin(state.time * 1.9) * 10;
+    const targetAngle = Math.atan2(
+      state.periscope.y - (p.y - 4),
+      Math.max(40, state.periscope.x - (p.x + 12))
+    );
+    const clampedAngle = Math.max(-0.95, Math.min(0.95, targetAngle));
+    p.aimAngle += (clampedAngle - p.aimAngle) * (1 - Math.exp(-10 * dt));
+    if (p.recoil > 0) p.recoil = Math.max(0, p.recoil - 28 * dt);
+
+    p.bubbleTimer -= dt;
+    if (p.bubbleTimer <= 0) {
+      p.bubbleTimer = 0.35 + Math.random() * 0.45;
+      particles.push({
+        x: p.x + 6 + Math.random() * 4,
+        y: p.y - 26,
+        vx: -8 + Math.random() * 14,
+        vy: -32 - Math.random() * 18,
+        life: 0.75 + Math.random() * 0.4,
+        maxLife: 1.15,
+        r: 2 + Math.random() * 2.5,
+        color: "rgba(170, 245, 245, 0.75)",
+      });
+    }
 
     if (state.shake > 0) state.shake = Math.max(0, state.shake - 22 * dt);
     if (state.flash > 0) state.flash = Math.max(0, state.flash - 2.6 * dt);
@@ -1011,6 +1047,161 @@
     ctx.restore();
   }
 
+  function drawPlayer() {
+    const p = state.player;
+    const kick = Math.sin(state.time * 5.2) * 7;
+
+    ctx.save();
+    ctx.translate(p.x, p.y);
+
+    // Subtle soft glow behind explorer for high visibility
+    const aura = ctx.createRadialGradient(0, -4, 6, 0, -4, 56);
+    aura.addColorStop(0, "rgba(82, 255, 216, 0.2)");
+    aura.addColorStop(0.55, "rgba(245, 197, 66, 0.08)");
+    aura.addColorStop(1, "rgba(0, 0, 0, 0)");
+    ctx.fillStyle = aura;
+    ctx.beginPath();
+    ctx.arc(0, -4, 56, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Faint targeting beam from periscope device toward the lens
+    ctx.save();
+    ctx.translate(12, -4);
+    const beamLen = Math.hypot(
+      state.periscope.x - (p.x + 12),
+      state.periscope.y - (p.y - 4)
+    );
+    const beamGrad = ctx.createLinearGradient(0, 0, Math.cos(p.aimAngle) * beamLen, Math.sin(p.aimAngle) * beamLen);
+    beamGrad.addColorStop(0, "rgba(82, 255, 216, 0.22)");
+    beamGrad.addColorStop(0.7, "rgba(82, 255, 216, 0.05)");
+    beamGrad.addColorStop(1, "rgba(82, 255, 216, 0)");
+    ctx.strokeStyle = beamGrad;
+    ctx.lineWidth = 2;
+    ctx.setLineDash([6, 8]);
+    ctx.lineDashOffset = -state.time * 36;
+    ctx.beginPath();
+    ctx.moveTo(Math.cos(p.aimAngle) * 38, Math.sin(p.aimAngle) * 38);
+    ctx.lineTo(Math.cos(p.aimAngle) * Math.max(42, beamLen - state.periscope.radius), Math.sin(p.aimAngle) * Math.max(42, beamLen - state.periscope.radius));
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.restore();
+
+    // Animated flippers & legs
+    ctx.strokeStyle = "#1c2f36";
+    ctx.lineWidth = 7;
+    ctx.lineCap = "round";
+    // Back leg
+    ctx.beginPath();
+    ctx.moveTo(-4, 18);
+    ctx.lineTo(-14 - kick * 0.6, 36);
+    ctx.stroke();
+    ctx.fillStyle = "#f5c542";
+    ctx.beginPath();
+    ctx.ellipse(-18 - kick * 0.6, 39, 9, 4, -0.3, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Front leg
+    ctx.strokeStyle = "#d99b26";
+    ctx.beginPath();
+    ctx.moveTo(2, 18);
+    ctx.lineTo(-4 + kick * 0.6, 38);
+    ctx.stroke();
+    ctx.fillStyle = "#3be8d0";
+    ctx.beginPath();
+    ctx.ellipse(-2 + kick * 0.6, 41, 10, 4, -0.2, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Oxygen tank on back
+    ctx.fillStyle = "#264852";
+    ctx.strokeStyle = "#52ffd8";
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.roundRect(-18, -10, 12, 26, 5);
+    ctx.fill();
+    ctx.stroke();
+    // Tank gauge stripe
+    ctx.fillStyle = "#f5c542";
+    ctx.fillRect(-17, -2, 10, 3);
+
+    // Torso (industrial amber diving suit)
+    ctx.fillStyle = "#e8a838";
+    ctx.strokeStyle = "#243c44";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.roundRect(-10, -10, 22, 30, 8);
+    ctx.fill();
+    ctx.stroke();
+
+    // Chest harness & glowing status light
+    ctx.fillStyle = "#1c333b";
+    ctx.fillRect(-8, 1, 18, 6);
+    ctx.fillStyle = "#52ffd8";
+    ctx.beginPath();
+    ctx.arc(3, 4, 2.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Diving helmet
+    ctx.fillStyle = "#f5c542";
+    ctx.strokeStyle = "#243c44";
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.arc(1, -21, 13, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Glowing cyan visor
+    const visor = ctx.createRadialGradient(8, -22, 1, 7, -21, 9);
+    visor.addColorStop(0, "#d8fff8");
+    visor.addColorStop(0.55, "#3be8d0");
+    visor.addColorStop(1, "#0d4a52");
+    ctx.fillStyle = visor;
+    ctx.beginPath();
+    ctx.ellipse(7, -21, 6.5, 7.5, 0.1, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Rotating periscope device & arm
+    ctx.save();
+    ctx.translate(12, -4);
+    ctx.rotate(p.aimAngle);
+    ctx.translate(-p.recoil, 0);
+
+    // Support arm
+    ctx.strokeStyle = "#e8a838";
+    ctx.lineWidth = 6;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(-6, 4);
+    ctx.lineTo(14, 2);
+    ctx.stroke();
+
+    // Periscope housing tube
+    ctx.fillStyle = "#223b44";
+    ctx.strokeStyle = "#62d9ce";
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.roundRect(4, -5, 32, 10, 3);
+    ctx.fill();
+    ctx.stroke();
+
+    // Vertical optic riser
+    ctx.fillStyle = "#193038";
+    ctx.fillRect(10, -14, 7, 10);
+    ctx.fillStyle = "#52ffd8";
+    ctx.beginPath();
+    ctx.arc(13.5, -14, 2.4, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Glowing front lens nozzle
+    ctx.fillStyle = "#52ffd8";
+    ctx.shadowColor = "#52ffd8";
+    ctx.shadowBlur = 10;
+    ctx.fillRect(34, -4, 5, 8);
+    ctx.shadowBlur = 0;
+
+    ctx.restore();
+    ctx.restore();
+  }
+
   function render() {
     ctx.save();
     if (state.shake > 0) {
@@ -1024,6 +1215,7 @@
     drawEntities(false);
     drawTorpedoesAndEffects();
     drawPeriscopeLens();
+    drawPlayer();
 
     if (state.flash > 0) {
       ctx.fillStyle = `rgba(255, 90, 54, ${state.flash * 0.28})`;
