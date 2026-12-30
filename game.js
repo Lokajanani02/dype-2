@@ -38,6 +38,8 @@
       x: 112,
       baseY: 315,
       y: 315,
+      vx: 0,
+      vy: 0,
       aimAngle: 0,
       recoil: 0,
       bubbleTimer: 0,
@@ -147,6 +149,11 @@
     state.periscope.targetY = H / 2;
     state.periscope.radius = 135;
     state.periscope.targetRadius = 135;
+    state.player.x = 112;
+    state.player.baseY = 315;
+    state.player.y = 315;
+    state.player.vx = 0;
+    state.player.vy = 0;
     statusText.textContent = "ACTIVE SCAN // WEAPONS HOT";
   }
 
@@ -331,12 +338,36 @@
       if (s.y > H + 5) s.y = -5;
     }
 
-    // Keyboard periscope movement
-    const moveSpeed = 380;
-    if (keys.has("arrowleft") || keys.has("a")) state.periscope.targetX -= moveSpeed * dt;
-    if (keys.has("arrowright") || keys.has("d")) state.periscope.targetX += moveSpeed * dt;
-    if (keys.has("arrowup") || keys.has("w")) state.periscope.targetY -= moveSpeed * dt;
-    if (keys.has("arrowdown") || keys.has("s")) state.periscope.targetY += moveSpeed * dt;
+    // Smooth player explorer movement with WASD & Arrow keys
+    const p = state.player;
+    let moveX = 0;
+    let moveY = 0;
+    if (keys.has("arrowleft") || keys.has("a")) moveX -= 1;
+    if (keys.has("arrowright") || keys.has("d")) moveX += 1;
+    if (keys.has("arrowup") || keys.has("w")) moveY -= 1;
+    if (keys.has("arrowdown") || keys.has("s")) moveY += 1;
+
+    if (moveX !== 0 || moveY !== 0) {
+      const len = Math.hypot(moveX, moveY);
+      moveX /= len;
+      moveY /= len;
+    }
+
+    const playerSpeed = 240;
+    const accel = 1 - Math.exp(-10 * dt);
+    p.vx += (moveX * playerSpeed - p.vx) * accel;
+    p.vy += (moveY * playerSpeed - p.vy) * accel;
+
+    p.x += p.vx * dt;
+    p.baseY += p.vy * dt;
+
+    // Keep player strictly within canvas boundaries
+    const marginLeft = 36;
+    const marginRight = 48;
+    const marginTop = 46;
+    const marginBottom = 50;
+    p.x = Math.max(marginLeft, Math.min(W - marginRight, p.x));
+    p.baseY = Math.max(marginTop, Math.min(H - marginBottom, p.baseY));
 
     if (keys.has("q") || keys.has("-")) {
       state.periscope.targetRadius = Math.max(
@@ -363,8 +394,10 @@
       1 + ((state.periscope.maxRadius - state.periscope.radius) / (state.periscope.maxRadius - state.periscope.minRadius)) * 1.4;
 
     // Update player explorer floating, aim tracking & breathing bubbles
-    const p = state.player;
-    p.y = p.baseY + Math.sin(state.time * 1.9) * 10;
+    p.y = Math.max(
+      marginTop,
+      Math.min(H - marginBottom, p.baseY + Math.sin(state.time * 1.9) * 8)
+    );
     const targetAngle = Math.atan2(
       state.periscope.y - (p.y - 4),
       Math.max(40, state.periscope.x - (p.x + 12))
