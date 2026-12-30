@@ -45,6 +45,7 @@
       bubbleTimer: 0,
       wheelAngle: 0,
       wheelSpeed: 0,
+      torque: 0,
       hitCooldown: 0,
     },
   };
@@ -200,6 +201,7 @@
     state.player.vy = 0;
     state.player.wheelAngle = 0;
     state.player.wheelSpeed = 0;
+    state.player.torque = 0;
     state.player.hitCooldown = 0;
     safeCorridorIndex = Math.floor(Math.random() * corridors.length);
     detectedCorridor = null;
@@ -464,6 +466,7 @@
     if (keys.has("z") || keys.has("j")) wheelInput -= 1;
     if (keys.has("x") || keys.has("l")) wheelInput += 1;
 
+    const prevWheelSpeed = p.wheelSpeed;
     const maxWheelSpeed = 9.5;
     if (wheelInput !== 0) {
       p.wheelSpeed += wheelInput * 18 * dt;
@@ -474,6 +477,23 @@
       if (Math.abs(p.wheelSpeed) < 0.02) p.wheelSpeed = 0;
     }
     p.wheelAngle += (p.wheelSpeed + p.recoil * 0.35) * dt;
+
+    // Backspin torque system: increases on rapid rotation/reversal, decays during controlled movement
+    const speedRatio = Math.abs(p.wheelSpeed) / maxWheelSpeed;
+    const accelRate = Math.abs(p.wheelSpeed - prevWheelSpeed) / Math.max(dt, 0.001);
+    const reversing = wheelInput !== 0 && Math.sign(wheelInput) !== Math.sign(prevWheelSpeed) && Math.abs(prevWheelSpeed) > 1.2;
+
+    if (speedRatio > 0.45 || reversing || accelRate > 12) {
+      const gain = (speedRatio * 34 + (reversing ? 48 : 0) + (accelRate > 12 ? 12 : 0)) * dt;
+      p.torque = Math.min(100, p.torque + gain);
+    } else {
+      // Controlled or low-speed movement reduces torque
+      const drain = (wheelInput === 0 ? 28 : 18) * dt;
+      p.torque = Math.max(0, p.torque - drain);
+    }
+    if (p.torque > 75 && Math.abs(p.wheelSpeed) > 2) {
+      state.shake = Math.max(state.shake, 1.4);
+    }
 
     p.bubbleTimer -= dt;
     if (p.bubbleTimer <= 0) {
@@ -1413,6 +1433,27 @@
       ctx.fillStyle = i < state.ammo ? "#3be8d0" : "rgba(59, 232, 208, 0.16)";
       ctx.fillRect(px0 + i * (pipW + gap), H - 24, pipW, 8);
     }
+
+    // Backspin torque meter bottom left
+    const tVal = Math.round(state.player.torque);
+    const tBarW = 150;
+    const tBarH = 9;
+    const tx = 20;
+    const ty = H - 26;
+    const tColor =
+      tVal > 75 ? "#ff5e3a" : tVal > 42 ? "#f5c542" : "#3be8d0";
+    ctx.textAlign = "left";
+    ctx.font = "bold 11px Consolas, monospace";
+    ctx.fillStyle = tColor;
+    ctx.fillText(
+      `TORQUE ${String(tVal).padStart(3, " ")}%${tVal > 75 ? " [BACKSPIN!]" : ""}`,
+      tx,
+      ty - 6
+    );
+    ctx.fillStyle = "rgba(8, 22, 28, 0.85)";
+    ctx.fillRect(tx - 1, ty - 1, tBarW + 2, tBarH + 2);
+    ctx.fillStyle = tColor;
+    ctx.fillRect(tx, ty, (tBarW * tVal) / 100, tBarH);
 
     ctx.restore();
   }
