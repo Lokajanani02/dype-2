@@ -76,6 +76,7 @@
     mode: "title", // "title" | "playing" | "paused" | "transition" | "levelcomplete" | "win" | "gameover"
     level: 1,
     transitionTimer: 0,
+    transitionPhase: "",
     score: 0,
     highScore: Number(localStorage.getItem("dynamicPeriscopeHigh") || 0),
     wave: 1,
@@ -293,6 +294,7 @@
     state.mode = "playing";
     state.level = targetLevel;
     state.transitionTimer = 0;
+    state.transitionPhase = "";
     if (targetLevel === 1) {
       state.score = 0;
     }
@@ -457,6 +459,13 @@
     });
   }
 
+  function beginLevel2Transition() {
+    state.mode = "transition";
+    state.transitionPhase = "fadeout";
+    state.transitionTimer = 0.7;
+    statusText.textContent = "DESCENDING // RECONFIGURING SPLIT CORRIDORS";
+  }
+
   // Input listeners
   canvas.addEventListener("mousemove", (e) => {
     const rect = canvas.getBoundingClientRect();
@@ -472,9 +481,7 @@
     if (state.mode === "title" || state.mode === "gameover" || state.mode === "win") {
       resetGame(1);
     } else if (state.mode === "levelcomplete") {
-      state.mode = "transition";
-      state.transitionTimer = 1.2;
-      statusText.textContent = "TRANSITIONING TO LEVEL 2...";
+      beginLevel2Transition();
     } else if (state.mode === "playing") {
       fireTorpedo();
     }
@@ -524,9 +531,7 @@
       if (state.mode === "title" || state.mode === "gameover" || state.mode === "win") {
         resetGame(1);
       } else if (state.mode === "levelcomplete") {
-        state.mode = "transition";
-        state.transitionTimer = 1.2;
-        statusText.textContent = "TRANSITIONING TO LEVEL 2...";
+        beginLevel2Transition();
       } else if (k === " " && state.mode === "playing") {
         fireTorpedo();
       }
@@ -546,8 +551,15 @@
 
     if (state.mode === "transition") {
       state.transitionTimer -= dt;
-      if (state.transitionTimer <= 0) {
+      if (state.transitionTimer <= 0 && state.transitionPhase === "fadeout") {
         resetGame(2);
+        state.mode = "transition";
+        state.transitionPhase = "intro";
+        state.transitionTimer = 3;
+      } else if (state.transitionTimer <= 0 && state.transitionPhase === "intro") {
+        state.mode = "playing";
+        state.transitionPhase = "";
+        statusText.textContent = "LEVEL 2 // SPLIT CORRIDORS ACTIVE";
       }
       return;
     }
@@ -2122,17 +2134,50 @@
         "[ PRESS P OR ESC TO RESUME ]"
       );
     } else if (state.mode === "transition") {
-      const a = Math.sin((1 - state.transitionTimer / 1.2) * Math.PI);
       ctx.save();
-      ctx.fillStyle = `rgba(2, 10, 14, ${0.45 + 0.45 * a})`;
-      ctx.fillRect(0, 0, W, H);
-      ctx.textAlign = "center";
-      ctx.fillStyle = "#52ffd8";
-      ctx.font = "bold 32px Consolas, monospace";
-      ctx.fillText("ENTERING LEVEL 2", W / 2, H / 2 - 12);
-      ctx.fillStyle = "#b8dfe5";
-      ctx.font = "14px Consolas, monospace";
-      ctx.fillText("SPLIT CORRIDORS // SCAN BOTH LANES TO UNLOCK EXIT", W / 2, H / 2 + 22);
+      if (state.transitionPhase === "fadeout") {
+        const opacity = 1 - state.transitionTimer / 0.7;
+        ctx.fillStyle = `rgba(2, 10, 14, ${Math.max(0, Math.min(1, opacity))})`;
+        ctx.fillRect(0, 0, W, H);
+        ctx.textAlign = "center";
+        ctx.globalAlpha = Math.min(1, opacity * 1.5);
+        ctx.fillStyle = "#52ffd8";
+        ctx.font = "bold 28px Consolas, monospace";
+        ctx.fillText("DESCENDING TO SECTOR 04", W / 2, H / 2 - 8);
+        ctx.fillStyle = "#b8dfe5";
+        ctx.font = "14px Consolas, monospace";
+        ctx.fillText("RECONFIGURING DEPTH SYSTEMS", W / 2, H / 2 + 24);
+      } else {
+        const elapsed = 3 - state.transitionTimer;
+        const fadeIn = Math.min(1, elapsed / 0.35);
+        const fadeOut = Math.min(1, state.transitionTimer / 0.45);
+        const opacity = Math.max(0, Math.min(fadeIn, fadeOut));
+        const sceneFade = Math.max(0, 1 - elapsed / 0.5);
+        ctx.fillStyle = `rgba(2, 10, 14, ${sceneFade})`;
+        ctx.fillRect(0, 0, W, H);
+
+        ctx.globalAlpha = opacity;
+        ctx.fillStyle = "rgba(5, 22, 29, 0.96)";
+        ctx.strokeStyle = "rgba(82, 255, 216, 0.85)";
+        ctx.lineWidth = 2;
+        ctx.fillRect(W / 2 - 290, H / 2 - 112, 580, 224);
+        ctx.strokeRect(W / 2 - 290, H / 2 - 112, 580, 224);
+
+        ctx.textAlign = "center";
+        ctx.fillStyle = "#f5c542";
+        ctx.font = "bold 12px Consolas, monospace";
+        ctx.fillText("MISSION BRIEFING // SECTOR 04", W / 2, H / 2 - 76);
+        ctx.fillStyle = "#52ffd8";
+        ctx.font = "bold 29px Consolas, monospace";
+        ctx.fillText("LEVEL 2: SPLIT CORRIDORS", W / 2, H / 2 - 34);
+        ctx.fillStyle = "#d1e8e8";
+        ctx.font = "14px Consolas, monospace";
+        ctx.fillText("Scan both the UPPER and LOWER lanes to unlock the exit.", W / 2, H / 2 + 4);
+        ctx.fillText("Avoid the central bulkhead and four patrolling sentries.", W / 2, H / 2 + 30);
+        ctx.fillStyle = "#7debdc";
+        ctx.font = "bold 12px Consolas, monospace";
+        ctx.fillText("DEPLOYING...", W / 2, H / 2 + 72);
+      }
       ctx.restore();
     } else if (state.mode === "levelcomplete") {
       drawOverlay(
