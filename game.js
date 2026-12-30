@@ -43,6 +43,8 @@
       aimAngle: 0,
       recoil: 0,
       bubbleTimer: 0,
+      wheelAngle: 0,
+      wheelSpeed: 0,
     },
   };
 
@@ -154,6 +156,8 @@
     state.player.y = 315;
     state.player.vx = 0;
     state.player.vy = 0;
+    state.player.wheelAngle = 0;
+    state.player.wheelSpeed = 0;
     statusText.textContent = "ACTIVE SCAN // WEAPONS HOT";
   }
 
@@ -405,6 +409,22 @@
     const clampedAngle = Math.max(-0.95, Math.min(0.95, targetAngle));
     p.aimAngle += (clampedAngle - p.aimAngle) * (1 - Math.exp(-10 * dt));
     if (p.recoil > 0) p.recoil = Math.max(0, p.recoil - 28 * dt);
+
+    // Smooth keyboard flywheel rotation with inertia (Z/J: anticlockwise, X/L: clockwise)
+    let wheelInput = 0;
+    if (keys.has("z") || keys.has("j")) wheelInput -= 1;
+    if (keys.has("x") || keys.has("l")) wheelInput += 1;
+
+    const maxWheelSpeed = 9.5;
+    if (wheelInput !== 0) {
+      p.wheelSpeed += wheelInput * 18 * dt;
+      p.wheelSpeed = Math.max(-maxWheelSpeed, Math.min(maxWheelSpeed, p.wheelSpeed));
+    } else {
+      // Natural mechanical damping when coasting
+      p.wheelSpeed *= Math.exp(-2.8 * dt);
+      if (Math.abs(p.wheelSpeed) < 0.02) p.wheelSpeed = 0;
+    }
+    p.wheelAngle += (p.wheelSpeed + p.recoil * 0.35) * dt;
 
     p.bubbleTimer -= dt;
     if (p.bubbleTimer <= 0) {
@@ -1224,15 +1244,17 @@
     ctx.arc(13.5, -14, 2.4, 0, Math.PI * 2);
     ctx.fill();
 
-    // Glowing electromagnetic coil windings around the barrel
-    const coilPulse = 0.65 + 0.35 * Math.sin(state.time * 5.5);
+    // Glowing electromagnetic coil windings around the barrel (brighten with flywheel RPM)
+    const rpmFactor = Math.min(1, Math.abs(p.wheelSpeed) / 9.5);
+    const coilPulse = 0.65 + 0.35 * Math.sin(state.time * (5.5 + rpmFactor * 10));
+    const coilGlow = Math.min(1, 0.35 + 0.45 * coilPulse + rpmFactor * 0.35);
     for (let i = 0; i < 3; i++) {
       const cx = 20 + i * 5;
       // Metallic copper coil ring
       ctx.fillStyle = "#b87a3d";
       ctx.fillRect(cx, -6.5, 3, 13);
       // Glowing cyan energy gap between windings
-      ctx.fillStyle = `rgba(82, 255, 216, ${0.45 + 0.45 * coilPulse})`;
+      ctx.fillStyle = `rgba(82, 255, 216, ${coilGlow})`;
       ctx.fillRect(cx + 3, -5.5, 2, 11);
     }
 
@@ -1240,7 +1262,7 @@
     const fx = 6;
     const fy = 12;
     const fr = 10.5;
-    const wheelAngle = state.time * (3.2 + p.recoil * 0.6);
+    const wheelAngle = p.wheelAngle;
 
     // Mounting bracket from periscope to flywheel
     ctx.fillStyle = "#2c4954";
