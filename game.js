@@ -129,6 +129,7 @@
   const ripples = [];
   const bubbles = [];
   const sediment = [];
+  const hudMeters = { hull: state.hull, torque: state.player.torque };
 
   // Industrial hydroelectric turbine environment layout
   const leftWall = [
@@ -569,6 +570,9 @@
 
   function update(dt) {
     if (state.mode !== "paused") state.time += dt;
+    const meterEase = 1 - Math.exp(-12 * dt);
+    hudMeters.hull += (state.hull - hudMeters.hull) * meterEase;
+    hudMeters.torque += (state.player.torque - hudMeters.torque) * meterEase;
 
     if (state.mode === "transition") {
       state.transitionTimer -= dt;
@@ -1804,22 +1808,34 @@
       49
     );
 
-    // Top-center panel: Segmented Health/Hull bar & Visibility/Route indicator
+    // Top-center panel: health, visibility and objective progress
     const panelW = 248;
+    const panelH = state.level === 2 ? 82 : 66;
+    const sentryAlert = sentries.some(
+      (s) => (s.minLevel || 1) <= state.level && s.alert
+    );
+    const criticalHull = state.hull <= 30;
+    const highTorque = state.player.torque >= 78;
+    const warning = sentryAlert || criticalHull || highTorque;
+    const warningPulse = 0.62 + 0.38 * Math.sin(state.time * 7);
     ctx.fillStyle = "rgba(4, 18, 24, 0.8)";
-    ctx.fillRect(W / 2 - panelW / 2, 10, panelW, state.level === 2 ? 66 : 50);
-    ctx.strokeRect(W / 2 - panelW / 2, 10, panelW, state.level === 2 ? 66 : 50);
+    ctx.fillRect(W / 2 - panelW / 2, 10, panelW, panelH);
+    ctx.strokeStyle = warning
+      ? `rgba(255, 94, 58, ${0.35 + warningPulse * 0.55})`
+      : "rgba(59, 232, 208, 0.3)";
+    ctx.strokeRect(W / 2 - panelW / 2, 10, panelW, panelH);
 
     ctx.textAlign = "center";
     const barW = 200;
     const barH = 10;
     const bx = W / 2 - barW / 2;
     const by = 18;
+    const hullValue = Math.max(0, Math.min(100, hudMeters.hull));
     ctx.fillStyle = "rgba(8, 22, 28, 0.9)";
     ctx.fillRect(bx - 1, by - 1, barW + 2, barH + 2);
-    const hullColor = state.hull > 55 ? "#3be8d0" : state.hull > 30 ? "#f5c542" : "#ff5e3a";
+    const hullColor = hullValue > 55 ? "#3be8d0" : hullValue > 30 ? "#f5c542" : "#ff5e3a";
     ctx.fillStyle = hullColor;
-    ctx.fillRect(bx, by, (barW * state.hull) / 100, barH);
+    ctx.fillRect(bx, by, (barW * hullValue) / 100, barH);
     // Segmented ticks
     ctx.strokeStyle = "rgba(4, 18, 24, 0.7)";
     for (let i = 1; i < 5; i++) {
@@ -1832,26 +1848,49 @@
 
     ctx.fillStyle = hullColor;
     ctx.font = "bold 11px Consolas, monospace";
-    ctx.fillText(`HULL ${state.hull}%`, W / 2, by + 23);
+    ctx.fillText(`HULL ${Math.round(hullValue)}%`, W / 2, by + 23);
 
     // Visibility / route indicator
     if (detectedCorridor) {
       const safe = detectedCorridor.id === safeCorridorIndex;
       ctx.fillStyle = safe ? "#52ffd8" : "#ff7b54";
       ctx.fillText(
-        `VISIBILITY: ${detectedCorridor.label} [${safe ? "SAFE" : "UNSAFE"}]`,
+        `VISIBILITY: ${detectedCorridor.label} / ${safe ? "SAFE" : "HAZARD"}`,
         W / 2,
         by + 37
       );
     } else {
       ctx.fillStyle = "#6b8e99";
-      ctx.fillText("VISIBILITY: SCANNING...", W / 2, by + 37);
+      ctx.fillText("VISIBILITY: SEARCHING...", W / 2, by + 37);
     }
+
+    ctx.font = "bold 10px Consolas, monospace";
+    if (criticalHull || sentryAlert || highTorque) {
+      ctx.fillStyle = `rgba(255, 105, 75, ${0.65 + warningPulse * 0.35})`;
+      const alertText = criticalHull
+        ? "WARNING: HULL CRITICAL"
+        : sentryAlert
+          ? "WARNING: SENTRY DETECTED"
+          : "WARNING: TORQUE HIGH";
+      ctx.fillText(alertText, W / 2, by + 51);
+    } else {
+      ctx.fillStyle = "#8baeb5";
+      const processText =
+        state.level === 2
+          ? dualScan.upper && dualScan.lower
+            ? "PROCESS: EXIT UNLOCKED"
+            : "PROCESS: SCAN BOTH LANES"
+          : detectedCorridor && detectedCorridor.id === safeCorridorIndex
+            ? "PROCESS: ROUTE CONFIRMED"
+            : "PROCESS: SEARCH SAFE ROUTE";
+      ctx.fillText(processText, W / 2, by + 51);
+    }
+
     if (state.level === 2) {
       const u = dualScan.upper ? "✓" : " ";
       const l = dualScan.lower ? "✓" : " ";
       ctx.fillStyle = dualScan.upper && dualScan.lower ? "#52ffd8" : "#f5c542";
-      ctx.fillText(`SCAN [${u}] UPPER   [${l}] LOWER`, W / 2, by + 51);
+      ctx.fillText(`LANES [${u}] UPPER   [${l}] LOWER`, W / 2, by + 66);
     }
 
     // Bottom-center torpedo ammo pips
@@ -1868,7 +1907,7 @@
     }
 
     // Bottom-left polished torque meter panel
-    const tVal = Math.round(state.player.torque);
+    const tVal = Math.max(0, Math.min(100, Math.round(hudMeters.torque)));
     const tBarW = 156;
     const tBarH = 9;
     const tx = 22;
@@ -1876,6 +1915,9 @@
     const tColor = tVal > 75 ? "#ff5e3a" : tVal > 42 ? "#f5c542" : "#3be8d0";
     ctx.fillStyle = "rgba(4, 18, 24, 0.78)";
     ctx.fillRect(14, H - 46, 174, 38);
+    ctx.strokeStyle = highTorque
+      ? `rgba(255, 94, 58, ${0.35 + warningPulse * 0.55})`
+      : "rgba(59, 232, 208, 0.3)";
     ctx.strokeRect(14, H - 46, 174, 38);
     ctx.textAlign = "left";
     ctx.font = "bold 11px Consolas, monospace";
