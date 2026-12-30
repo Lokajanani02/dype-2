@@ -1192,7 +1192,7 @@
     ctx.ellipse(7, -21, 6.5, 7.5, 0.1, 0, Math.PI * 2);
     ctx.fill();
 
-    // Rotating periscope device & arm
+    // Rotating periscope device, flywheel-coil assembly & arm
     ctx.save();
     ctx.translate(12, -4);
     ctx.rotate(p.aimAngle);
@@ -1212,7 +1212,7 @@
     ctx.strokeStyle = "#62d9ce";
     ctx.lineWidth = 1.4;
     ctx.beginPath();
-    ctx.roundRect(4, -5, 32, 10, 3);
+    ctx.roundRect(4, -5, 36, 10, 3);
     ctx.fill();
     ctx.stroke();
 
@@ -1224,11 +1224,85 @@
     ctx.arc(13.5, -14, 2.4, 0, Math.PI * 2);
     ctx.fill();
 
+    // Glowing electromagnetic coil windings around the barrel
+    const coilPulse = 0.65 + 0.35 * Math.sin(state.time * 5.5);
+    for (let i = 0; i < 3; i++) {
+      const cx = 20 + i * 5;
+      // Metallic copper coil ring
+      ctx.fillStyle = "#b87a3d";
+      ctx.fillRect(cx, -6.5, 3, 13);
+      // Glowing cyan energy gap between windings
+      ctx.fillStyle = `rgba(82, 255, 216, ${0.45 + 0.45 * coilPulse})`;
+      ctx.fillRect(cx + 3, -5.5, 2, 11);
+    }
+
+    // Mechanical flywheel mounted beneath the periscope base
+    const fx = 6;
+    const fy = 12;
+    const fr = 10.5;
+    const wheelAngle = state.time * (3.2 + p.recoil * 0.6);
+
+    // Mounting bracket from periscope to flywheel
+    ctx.fillStyle = "#2c4954";
+    ctx.fillRect(fx - 3, 4, 6, 8);
+
+    // Outer metallic flywheel rim
+    ctx.save();
+    ctx.translate(fx, fy);
+    ctx.fillStyle = "#152830";
+    ctx.strokeStyle = "#95b9c4";
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.arc(0, 0, fr, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Rotating spokes inside flywheel
+    ctx.rotate(wheelAngle);
+    ctx.strokeStyle = "#d0e4ea";
+    ctx.lineWidth = 1.6;
+    for (let s = 0; s < 3; s++) {
+      const a = (s * Math.PI * 2) / 3;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(a) * -fr * 0.85, Math.sin(a) * -fr * 0.85);
+      ctx.lineTo(Math.cos(a) * fr * 0.85, Math.sin(a) * fr * 0.85);
+      ctx.stroke();
+    }
+
+    // Center metallic axle bolt
+    ctx.fillStyle = "#f5c542";
+    ctx.beginPath();
+    ctx.arc(0, 0, 2.6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    // Connecting rod linking flywheel crank pin to barrel piston collar
+    const pinX = fx + Math.cos(wheelAngle) * 6.5;
+    const pinY = fy + Math.sin(wheelAngle) * 6.5;
+    const collarX = 21 + Math.cos(wheelAngle) * 4;
+    const collarY = 5.5;
+
+    ctx.strokeStyle = "#c9d9de";
+    ctx.lineWidth = 2.2;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(pinX, pinY);
+    ctx.lineTo(collarX, collarY);
+    ctx.stroke();
+
+    // Crank pin & piston collar joints
+    ctx.fillStyle = "#52ffd8";
+    ctx.beginPath();
+    ctx.arc(pinX, pinY, 1.8, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#f5c542";
+    ctx.fillRect(collarX - 2.5, 3.5, 5, 4);
+
     // Glowing front lens nozzle
     ctx.fillStyle = "#52ffd8";
     ctx.shadowColor = "#52ffd8";
     ctx.shadowBlur = 10;
-    ctx.fillRect(34, -4, 5, 8);
+    ctx.fillRect(38, -4, 5, 8);
     ctx.shadowBlur = 0;
 
     ctx.restore();
