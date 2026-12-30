@@ -940,19 +940,38 @@
 
   function drawPeriscopeLens() {
     const { x, y, radius, zoom } = state.periscope;
+    const p = state.player;
+    const spotOriginX = p.x + 12 + Math.cos(p.aimAngle) * 38;
+    const spotOriginY = p.y - 4 + Math.sin(p.aimAngle) * 38;
+    const spotAngle = p.aimAngle + p.wheelAngle * 0.35;
+    const spotLen = 460;
+    const halfSpread = 0.24; // ~27° total beam width
+    const spotX1 = spotOriginX + Math.cos(spotAngle - halfSpread) * spotLen;
+    const spotY1 = spotOriginY + Math.sin(spotAngle - halfSpread) * spotLen;
+    const spotX2 = spotOriginX + Math.cos(spotAngle + halfSpread) * spotLen;
+    const spotY2 = spotOriginY + Math.sin(spotAngle + halfSpread) * spotLen;
 
-    // Outer dark vignette mask outside the lens
+    // Outer dark vignette mask outside BOTH the periscope lens and spotlight cone
     ctx.save();
-    ctx.fillStyle = "rgba(2, 8, 12, 0.72)";
+    ctx.fillStyle = "rgba(1, 6, 10, 0.8)";
     ctx.beginPath();
     ctx.rect(0, 0, W, H);
     ctx.arc(x, y, radius, 0, Math.PI * 2, true);
+    ctx.moveTo(spotOriginX, spotOriginY);
+    ctx.lineTo(spotX2, spotY2);
+    ctx.arc(spotOriginX, spotOriginY, spotLen, spotAngle + halfSpread, spotAngle - halfSpread, true);
+    ctx.closePath();
     ctx.fill("evenodd");
     ctx.restore();
 
-    // Inner bright clipped world inside the periscope
+    // Inner bright clipped world inside the spotlight cone & periscope lens
     ctx.save();
     ctx.beginPath();
+    ctx.moveTo(spotOriginX, spotOriginY);
+    ctx.lineTo(spotX1, spotY1);
+    ctx.arc(spotOriginX, spotOriginY, spotLen, spotAngle - halfSpread, spotAngle + halfSpread, false);
+    ctx.closePath();
+    ctx.moveTo(x + radius, y);
     ctx.arc(x, y, radius, 0, Math.PI * 2);
     ctx.clip();
 
@@ -960,7 +979,27 @@
     drawEntities(true);
     drawTorpedoesAndEffects();
 
-    // Subtle glass tint
+    // Volumetric spotlight beam tint inside cone
+    const coneGrad = ctx.createRadialGradient(
+      spotOriginX,
+      spotOriginY,
+      10,
+      spotOriginX,
+      spotOriginY,
+      spotLen
+    );
+    coneGrad.addColorStop(0, "rgba(180, 255, 245, 0.24)");
+    coneGrad.addColorStop(0.35, "rgba(82, 255, 216, 0.12)");
+    coneGrad.addColorStop(1, "rgba(59, 232, 208, 0)");
+    ctx.fillStyle = coneGrad;
+    ctx.beginPath();
+    ctx.moveTo(spotOriginX, spotOriginY);
+    ctx.lineTo(spotX1, spotY1);
+    ctx.arc(spotOriginX, spotOriginY, spotLen, spotAngle - halfSpread, spotAngle + halfSpread, false);
+    ctx.closePath();
+    ctx.fill();
+
+    // Subtle glass tint inside periscope lens
     const tint = ctx.createRadialGradient(x, y, radius * 0.2, x, y, radius);
     tint.addColorStop(0, "rgba(59, 232, 208, 0.04)");
     tint.addColorStop(0.85, "rgba(59, 232, 208, 0.09)");
