@@ -44,35 +44,52 @@
   const bubbles = [];
   const sediment = [];
 
-  // Industrial background layout
-  const pipes = [
-    { x: 0, y: 120, w: W, h: 16, rivets: true },
-    { x: 0, y: 468, w: W, h: 22, rivets: true },
-    { x: 140, y: 0, w: 28, h: H, rivets: true },
-    { x: 825, y: 0, w: 32, h: H, rivets: true },
-    { x: 485, y: 390, w: 20, h: 210, rivets: false },
+  // Industrial hydroelectric turbine environment layout
+  const leftWall = [
+    [0, 0], [88, 0], [72, 75], [96, 155], [64, 240],
+    [84, 330], [58, 415], [92, 505], [116, 600], [0, 600],
+  ];
+  const leftWallInner = [
+    [0, 0], [52, 0], [44, 90], [64, 175], [38, 270],
+    [54, 360], [34, 460], [66, 545], [78, 600], [0, 600],
+  ];
+  const rightWall = [
+    [W, 0], [W - 92, 0], [W - 70, 82], [W - 98, 170], [W - 62, 265],
+    [W - 88, 355], [W - 60, 445], [W - 96, 525], [W - 122, 600], [W, 600],
+  ];
+  const rightWallInner = [
+    [W, 0], [W - 54, 0], [W - 42, 95], [W - 62, 185], [W - 36, 285],
+    [W - 56, 375], [W - 34, 470], [W - 64, 550], [W - 82, 600], [W, 600],
   ];
 
-  const beams = [
-    { x: 90, w: 46 },
-    { x: 310, w: 34 },
-    { x: 640, w: 38 },
-    { x: 910, w: 50 },
+  const turbines = [
+    { x: 245, y: 295, r: 74, blades: 6, speed: 0.72, dir: 1 },
+    { x: 755, y: 295, r: 74, blades: 6, speed: 0.65, dir: -1 },
+  ];
+
+  const pipes = [
+    { x: 0, y: 112, w: W, h: 18, rivets: true, flow: true },
+    { x: 0, y: 472, w: W, h: 24, rivets: true, flow: true },
+    { x: 116, y: 0, w: 28, h: H, rivets: true, flow: false },
+    { x: 856, y: 0, w: 28, h: H, rivets: true, flow: false },
+    { x: 488, y: 396, w: 24, h: 204, rivets: false, flow: true },
   ];
 
   const beacons = [
-    { x: 154, y: 128, color: "#ff7b3b", phase: 0.4 },
-    { x: 841, y: 128, color: "#3be8d0", phase: 2.1 },
-    { x: 154, y: 479, color: "#3be8d0", phase: 3.7 },
-    { x: 841, y: 479, color: "#ff7b3b", phase: 5.2 },
-    { x: 495, y: 479, color: "#f5c542", phase: 1.3 },
+    { x: 130, y: 121, color: "#3be8d0", phase: 0.4 },
+    { x: 870, y: 121, color: "#f5c542", phase: 2.1 },
+    { x: 130, y: 484, color: "#f5c542", phase: 3.7 },
+    { x: 870, y: 484, color: "#3be8d0", phase: 5.2 },
+    { x: 500, y: 484, color: "#52ffd8", phase: 1.3 },
+    { x: 245, y: 208, color: "#52ffd8", phase: 0.9 },
+    { x: 755, y: 208, color: "#52ffd8", phase: 2.8 },
   ];
 
   const silhouettes = [
-    { x: 200, y: 500, w: 120, h: 100 },
-    { x: 360, y: 525, w: 90, h: 75 },
-    { x: 540, y: 490, w: 150, h: 110 },
-    { x: 720, y: 515, w: 105, h: 85 },
+    { x: 165, y: 512, w: 120, h: 88 },
+    { x: 345, y: 528, w: 105, h: 72 },
+    { x: 550, y: 504, w: 138, h: 96 },
+    { x: 718, y: 518, w: 112, h: 82 },
   ];
 
   function initAmbient() {
