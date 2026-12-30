@@ -186,12 +186,14 @@
   const sentries = [
     {
       x: 245,
+      startX: 245,
       y: 295,
       minX: 175,
       maxX: 315,
       baseY: 295,
       speed: 42,
       dir: 1,
+      startDir: 1,
       visionRange: 128,
       halfAngle: 0.3,
       alert: false,
@@ -201,12 +203,14 @@
     },
     {
       x: 755,
+      startX: 755,
       y: 295,
       minX: 685,
       maxX: 825,
       baseY: 295,
       speed: 38,
       dir: -1,
+      startDir: -1,
       visionRange: 128,
       halfAngle: 0.3,
       alert: false,
@@ -216,12 +220,14 @@
     },
     {
       x: 470,
+      startX: 470,
       y: 192,
       minX: 360,
       maxX: 640,
       baseY: 192,
       speed: 68,
       dir: 1,
+      startDir: 1,
       visionRange: 132,
       halfAngle: 0.32,
       alert: false,
@@ -231,12 +237,14 @@
     },
     {
       x: 530,
+      startX: 530,
       y: 408,
       minX: 360,
       maxX: 640,
       baseY: 408,
       speed: 68,
       dir: -1,
+      startDir: -1,
       visionRange: 132,
       halfAngle: 0.32,
       alert: false,
@@ -281,8 +289,10 @@
   }
 
   function resetGame(targetLevel = 1) {
+    keys.clear();
     state.mode = "playing";
     state.level = targetLevel;
+    state.transitionTimer = 0;
     if (targetLevel === 1) {
       state.score = 0;
     }
@@ -311,20 +321,27 @@
     state.player.y = 315;
     state.player.vx = 0;
     state.player.vy = 0;
+    state.player.aimAngle = 0;
+    state.player.recoil = 0;
+    state.player.bubbleTimer = 0;
     state.player.wheelAngle = 0;
     state.player.wheelSpeed = 0;
     state.player.torque = 0;
     state.player.hitCooldown = 0;
+    state.periscope.zoom =
+      1 +
+      ((state.periscope.maxRadius - state.periscope.radius) /
+        (state.periscope.maxRadius - state.periscope.minRadius)) *
+        1.4;
     safeCorridorIndex =
       targetLevel === 2 ? (Math.random() < 0.5 ? 0 : 2) : Math.floor(Math.random() * corridors.length);
     detectedCorridor = null;
     dualScan = { upper: false, lower: false };
     for (const s of sentries) {
+      s.x = s.startX;
+      s.dir = s.startDir;
       s.alert = false;
       s.alertCooldown = 0;
-      if (s.minLevel === 2) {
-        s.x = s.dir > 0 ? s.minX + 10 : s.maxX - 10;
-      }
     }
     statusText.textContent =
       targetLevel === 2
@@ -480,6 +497,8 @@
     const k = e.key.toLowerCase();
     keys.add(k);
 
+    if (e.repeat && ["m", "p", "escape", "r"].includes(k)) return;
+
     if (k === "m") {
       soundMuted = !soundMuted;
       statusText.textContent = soundMuted ? "AUDIO MUTED" : "AUDIO ACTIVE";
@@ -523,7 +542,7 @@
   });
 
   function update(dt) {
-    state.time += dt;
+    if (state.mode !== "paused") state.time += dt;
 
     if (state.mode === "transition") {
       state.transitionTimer -= dt;
