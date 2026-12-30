@@ -111,6 +111,10 @@
       aimAngle: 0,
       recoil: 0,
       bubbleTimer: 0,
+      moveAmount: 0,
+      bodyTilt: 0,
+      flipperPhase: 0,
+      scopeActivity: 0,
       wheelAngle: 0,
       wheelSpeed: 0,
       torque: 0,
@@ -326,6 +330,10 @@
     state.player.aimAngle = 0;
     state.player.recoil = 0;
     state.player.bubbleTimer = 0;
+    state.player.moveAmount = 0;
+    state.player.bodyTilt = 0;
+    state.player.flipperPhase = 0;
+    state.player.scopeActivity = 0;
     state.player.wheelAngle = 0;
     state.player.wheelSpeed = 0;
     state.player.torque = 0;
@@ -447,6 +455,7 @@
     state.ammo -= 1;
     state.fireCooldown = 0.22;
     state.player.recoil = 8;
+    state.player.scopeActivity = Math.max(state.player.scopeActivity, 0.85);
     state.shake = Math.max(state.shake, 4);
     sfxFire();
     ripples.push({
@@ -471,8 +480,18 @@
     const rect = canvas.getBoundingClientRect();
     const scaleX = W / rect.width;
     const scaleY = H / rect.height;
-    state.periscope.targetX = (e.clientX - rect.left) * scaleX;
-    state.periscope.targetY = (e.clientY - rect.top) * scaleY;
+    const targetX = (e.clientX - rect.left) * scaleX;
+    const targetY = (e.clientY - rect.top) * scaleY;
+    const movement = Math.hypot(
+      targetX - state.periscope.targetX,
+      targetY - state.periscope.targetY
+    );
+    state.periscope.targetX = targetX;
+    state.periscope.targetY = targetY;
+    state.player.scopeActivity = Math.max(
+      state.player.scopeActivity,
+      Math.min(1, movement / 28)
+    );
   });
 
   canvas.addEventListener("mousedown", (e) => {
@@ -491,6 +510,7 @@
     "wheel",
     (e) => {
       e.preventDefault();
+      state.player.scopeActivity = Math.max(state.player.scopeActivity, 0.55);
       state.periscope.targetRadius = Math.max(
         state.periscope.minRadius,
         Math.min(state.periscope.maxRadius, state.periscope.targetRadius + e.deltaY * 0.14)
@@ -634,12 +654,14 @@
     }
 
     if (keys.has("q") || keys.has("-")) {
+      p.scopeActivity = Math.max(p.scopeActivity, 0.25);
       state.periscope.targetRadius = Math.max(
         state.periscope.minRadius,
         state.periscope.targetRadius - 120 * dt
       );
     }
     if (keys.has("e") || keys.has("=")) {
+      p.scopeActivity = Math.max(p.scopeActivity, 0.25);
       state.periscope.targetRadius = Math.min(
         state.periscope.maxRadius,
         state.periscope.targetRadius + 120 * dt
@@ -657,10 +679,26 @@
     state.periscope.zoom =
       1 + ((state.periscope.maxRadius - state.periscope.radius) / (state.periscope.maxRadius - state.periscope.minRadius)) * 1.4;
 
+    // Ease visual motion separately so the movement controls remain unchanged.
+    const movement = Math.min(1, Math.hypot(p.vx, p.vy) / playerSpeed);
+    p.moveAmount += (movement - p.moveAmount) * (1 - Math.exp(-8 * dt));
+    const targetTilt = Math.max(
+      -0.1,
+      Math.min(0.1, (p.vx / playerSpeed) * 0.035 - (p.vy / playerSpeed) * 0.075)
+    );
+    p.bodyTilt += (targetTilt - p.bodyTilt) * (1 - Math.exp(-7 * dt));
+    p.flipperPhase += (5.2 + p.moveAmount * 8) * dt;
+    p.scopeActivity *= Math.exp(-5 * dt);
+
     // Update player explorer floating, aim tracking & breathing bubbles
     p.y = Math.max(
       marginTop,
-      Math.min(H - marginBottom, p.baseY + Math.sin(state.time * 1.9) * 8)
+      Math.min(
+        H - marginBottom,
+        p.baseY +
+          Math.sin(state.time * 1.9) * 5 +
+          Math.sin(state.time * 3.1) * p.moveAmount * 1.4
+      )
     );
     const targetAngle = Math.atan2(
       state.periscope.y - (p.y - 4),
@@ -708,11 +746,13 @@
     p.bubbleTimer -= dt;
     if (p.bubbleTimer <= 0) {
       p.bubbleTimer = 0.35 + Math.random() * 0.45;
+      const swimming = p.moveAmount > 0.2;
+      const wakeDirection = Math.abs(p.vx) > 12 ? -Math.sign(p.vx) : -1;
       particles.push({
-        x: p.x + 6 + Math.random() * 4,
-        y: p.y - 26,
-        vx: -8 + Math.random() * 14,
-        vy: -32 - Math.random() * 18,
+        x: swimming ? p.x + wakeDirection * 16 + Math.random() * 4 : p.x + 6 + Math.random() * 4,
+        y: swimming ? p.y + 10 : p.y - 26,
+        vx: swimming ? wakeDirection * 18 + Math.random() * 8 : -8 + Math.random() * 14,
+        vy: swimming ? -4 + Math.random() * 8 : -32 - Math.random() * 18,
         life: 0.75 + Math.random() * 0.4,
         maxLife: 1.15,
         r: 2 + Math.random() * 2.5,
@@ -1853,7 +1893,7 @@
 
   function drawPlayer() {
     const p = state.player;
-    const kick = Math.sin(state.time * 5.2) * 7;
+    const kick = Math.sin(p.flipperPhase) * (3 + p.moveAmount * 7);
 
     ctx.save();
     ctx.translate(p.x, p.y);
@@ -1876,7 +1916,7 @@
       state.periscope.y - (p.y - 4)
     );
     const beamGrad = ctx.createLinearGradient(0, 0, Math.cos(p.aimAngle) * beamLen, Math.sin(p.aimAngle) * beamLen);
-    beamGrad.addColorStop(0, "rgba(82, 255, 216, 0.22)");
+    beamGrad.addColorStop(0, `rgba(82, 255, 216, ${0.18 + p.scopeActivity * 0.2})`);
     beamGrad.addColorStop(0.7, "rgba(82, 255, 216, 0.05)");
     beamGrad.addColorStop(1, "rgba(82, 255, 216, 0)");
     ctx.strokeStyle = beamGrad;
@@ -1889,6 +1929,9 @@
     ctx.stroke();
     ctx.setLineDash([]);
     ctx.restore();
+
+    ctx.save();
+    ctx.rotate(p.bodyTilt);
 
     // Animated flippers & legs
     ctx.strokeStyle = "#1c2f36";
@@ -1963,6 +2006,8 @@
     ctx.ellipse(7, -21, 6.5, 7.5, 0.1, 0, Math.PI * 2);
     ctx.fill();
 
+    ctx.restore();
+
     // Rotating periscope device, flywheel-coil assembly & arm
     ctx.save();
     ctx.translate(12, -4);
@@ -1994,6 +2039,13 @@
     ctx.beginPath();
     ctx.arc(13.5, -14, 2.4, 0, Math.PI * 2);
     ctx.fill();
+    if (p.scopeActivity > 0.02) {
+      ctx.strokeStyle = `rgba(82, 255, 216, ${p.scopeActivity * 0.75})`;
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.arc(13.5, -14, 4 + (1 - p.scopeActivity) * 7, 0, Math.PI * 2);
+      ctx.stroke();
+    }
 
     // Glowing electromagnetic coil windings around the barrel (brighten with flywheel RPM)
     const rpmFactor = Math.min(1, Math.abs(p.wheelSpeed) / 9.5);
@@ -2074,7 +2126,7 @@
     // Glowing front lens nozzle
     ctx.fillStyle = "#52ffd8";
     ctx.shadowColor = "#52ffd8";
-    ctx.shadowBlur = 10;
+    ctx.shadowBlur = 10 + p.scopeActivity * 8;
     ctx.fillRect(38, -4, 5, 8);
     ctx.shadowBlur = 0;
 
