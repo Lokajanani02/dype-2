@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Dynamic Periscope</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <main class="shell">
+    <header class="top-bar">
+      <div class="brand">
+        <span class="beacon"></span>
+        <h1>DYNAMIC PERISCOPE</h1>
+      </div>
+      <div class="controls-hint">
+        <span>MOUSE / WASD: Aim</span>
+        <span>SCROLL / Q·E: Zoom</span>
+        <span>CLICK / SPACE: Fire</span>
+        <span>R: Restart</span>
+      </div>
+    </header>
+
+    <div class="canvas-frame">
+      <canvas id="gameCanvas" width="1000" height="600"></canvas>
+    </div>
+
+    <footer class="bottom-bar">
+      <span>SECTOR 04 // INDUSTRIAL TRENCH</span>
+      <span id="statusText">SYSTEM READY</span>
+    </footer>
+  </main>
+
+  <script src="game.js"></script>
+</body>
+</html>

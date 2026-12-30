@@ -1,0 +1,903 @@
+(() => {
+  const canvas = document.getElementById("gameCanvas");
+  const ctx = canvas.getContext("2d");
+  const statusText = document.getElementById("statusText");
+
+  const W = canvas.width;
+  const H = canvas.height;
+
+  // Game state
+  const state = {
+    mode: "title", // "title" | "playing" | "gameover"
+    score: 0,
+    highScore: Number(localStorage.getItem("dynamicPeriscopeHigh") || 0),
+    wave: 1,
+    hull: 100,
+    combo: 0,
+    time: 0,
+    shake: 0,
+    flash: 0,
+    spawnTimer: 0,
+    fireCooldown: 0,
+    ammo: 6,
+    maxAmmo: 6,
+    reloadTimer: 0,
+    kills: 0,
+    periscope: {
+      x: W / 2,
+      y: H / 2,
+      targetX: W / 2,
+      targetY: H / 2,
+      radius: 135,
+      targetRadius: 135,
+      minRadius: 85,
+      maxRadius: 210,
+      zoom: 1.0,
+    },
+  };
+
+  const keys = new Set();
+  const entities = [];
+  const torpedoes = [];
+  const particles = [];
+  const ripples = [];
+  const bubbles = [];
+  const sediment = [];
+
+  // Industrial background layout
+  const pipes = [
+    { x: 0, y: 120, w: W, h: 16, rivets: true },
+    { x: 0, y: 468, w: W, h: 22, rivets: true },
+    { x: 140, y: 0, w: 28, h: H, rivets: true },
+    { x: 825, y: 0, w: 32, h: H, rivets: true },
+    { x: 485, y: 390, w: 20, h: 210, rivets: false },
+  ];
+
+  const beams = [
+    { x: 90, w: 46 },
+    { x: 310, w: 34 },
+    { x: 640, w: 38 },
+    { x: 910, w: 50 },
+  ];
+
+  const beacons = [
+    { x: 154, y: 128, color: "#ff7b3b", phase: 0.4 },
+    { x: 841, y: 128, color: "#3be8d0", phase: 2.1 },
+    { x: 154, y: 479, color: "#3be8d0", phase: 3.7 },
+    { x: 841, y: 479, color: "#ff7b3b", phase: 5.2 },
+    { x: 495, y: 479, color: "#f5c542", phase: 1.3 },
+  ];
+
+  const silhouettes = [
+    { x: 200, y: 500, w: 120, h: 100 },
+    { x: 360, y: 525, w: 90, h: 75 },
+    { x: 540, y: 490, w: 150, h: 110 },
+    { x: 720, y: 515, w: 105, h: 85 },
+  ];
+
+  function initAmbient() {
+    bubbles.length = 0;
+    sediment.length = 0;
+    for (let i = 0; i < 42; i++) {
+      bubbles.push({
+        x: Math.random() * W,
+        y: Math.random() * H,
+        r: 1 + Math.random() * 3.5,
+        speed: 14 + Math.random() * 32,
+        drift: Math.random() * Math.PI * 2,
+      });
+    }
+    for (let i = 0; i < 65; i++) {
+      sediment.push({
+        x: Math.random() * W,
+        y: Math.random() * H,
+        r: 0.6 + Math.random() * 1.4,
+        vx: -8 - Math.random() * 14,
+        vy: 3 + Math.random() * 6,
+        a: 0.08 + Math.random() * 0.18,
+      });
+    }
+  }
+
+  function resetGame() {
+    state.mode = "playing";
+    state.score = 0;
+    state.wave = 1;
+    state.hull = 100;
+    state.combo = 0;
+    state.shake = 0;
+    state.flash = 0;
+    state.spawnTimer = 0.6;
+    state.fireCooldown = 0;
+    state.ammo = state.maxAmmo;
+    state.reloadTimer = 0;
+    state.kills = 0;
+    entities.length = 0;
+    torpedoes.length = 0;
+    particles.length = 0;
+    ripples.length = 0;
+    state.periscope.x = W / 2;
+    state.periscope.y = H / 2;
+    state.periscope.targetX = W / 2;
+    state.periscope.targetY = H / 2;
+    state.periscope.radius = 135;
+    state.periscope.targetRadius = 135;
+    statusText.textContent = "ACTIVE SCAN // WEAPONS HOT";
+  }
+
+  function spawnEntity() {
+    const roll = Math.random();
+    const waveBoost = 1 + (state.wave - 1) * 0.14;
+    if (roll < 0.56) {
+      // Hostile submarine
+      const fromLeft = Math.random() < 0.5;
+      const depthY = 160 + Math.random() * 270;
+      entities.push({
+        kind: "sub",
+        x: fromLeft ? -70 : W + 70,
+        y: depthY,
+        vx: (fromLeft ? 1 : -1) * (58 + Math.random() * 42) * waveBoost,
+        vy: 0,
+        w: 76,
+        h: 26,
+        hp: 1,
+        points: 120,
+        dir: fromLeft ? 1 : -1,
+        bob: Math.random() * Math.PI * 2,
+      });
+    } else if (roll < 0.84) {
+      // Naval mine
+      const fromLeft = Math.random() < 0.5;
+      entities.push({
+        kind: "mine",
+        x: fromLeft ? -35 : W + 35,
+        y: 135 + Math.random() * 310,
+        vx: (fromLeft ? 1 : -1) * (34 + Math.random() * 22) * waveBoost,
+        vy: 0,
+        r: 20,
+        hp: 1,
+        points: 90,
+        bob: Math.random() * Math.PI * 2,
+      });
+    } else {
+      // High-value industrial data pod
+      const fromLeft = Math.random() < 0.5;
+      entities.push({
+        kind: "pod",
+        x: fromLeft ? -40 : W + 40,
+        y: 140 + Math.random() * 290,
+        vx: (fromLeft ? 1 : -1) * (88 + Math.random() * 38) * waveBoost,
+        vy: 0,
+        r: 18,
+        hp: 1,
+        points: 250,
+        bob: Math.random() * Math.PI * 2,
+      });
+    }
+  }
+
+  function spawnExplosion(x, y, color, count = 20) {
+    ripples.push({ x, y, r: 8, maxR: 72, alpha: 0.9, color });
+    for (let i = 0; i < count; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const spd = 40 + Math.random() * 170;
+      particles.push({
+        x,
+        y,
+        vx: Math.cos(a) * spd,
+        vy: Math.sin(a) * spd,
+        life: 0.45 + Math.random() * 0.45,
+        maxLife: 0.9,
+        r: 2 + Math.random() * 4,
+        color,
+      });
+    }
+  }
+
+  function fireTorpedo() {
+    if (state.mode !== "playing") return;
+    if (state.fireCooldown > 0 || state.ammo <= 0) return;
+
+    const startX = W / 2;
+    const startY = H - 22;
+    const tx = state.periscope.x;
+    const ty = state.periscope.y;
+    const dx = tx - startX;
+    const dy = ty - startY;
+    const len = Math.hypot(dx, dy) || 1;
+    const speed = 560;
+
+    torpedoes.push({
+      x: startX,
+      y: startY,
+      vx: (dx / len) * speed,
+      vy: (dy / len) * speed,
+      targetX: tx,
+      targetY: ty,
+      life: 1.8,
+    });
+
+    state.ammo -= 1;
+    state.fireCooldown = 0.22;
+    state.shake = Math.max(state.shake, 4);
+    ripples.push({
+      x: startX,
+      y: startY,
+      r: 6,
+      maxR: 38,
+      alpha: 0.65,
+      color: "#3be8d0",
+    });
+  }
+
+  // Input listeners
+  canvas.addEventListener("mousemove", (e) => {
+    const rect = canvas.getBoundingClientRect();
+    const scaleX = W / rect.width;
+    const scaleY = H / rect.height;
+    state.periscope.targetX = (e.clientX - rect.left) * scaleX;
+    state.periscope.targetY = (e.clientY - rect.top) * scaleY;
+  });
+
+  canvas.addEventListener("mousedown", (e) => {
+    if (e.button !== 0) return;
+    if (state.mode === "title" || state.mode === "gameover") {
+      resetGame();
+    } else {
+      fireTorpedo();
+    }
+  });
+
+  canvas.addEventListener(
+    "wheel",
+    (e) => {
+      e.preventDefault();
+      state.periscope.targetRadius = Math.max(
+        state.periscope.minRadius,
+        Math.min(state.periscope.maxRadius, state.periscope.targetRadius + e.deltaY * 0.14)
+      );
+    },
+    { passive: false }
+  );
+
+  window.addEventListener("keydown", (e) => {
+    const k = e.key.toLowerCase();
+    keys.add(k);
+
+    if (["arrowup", "arrowdown", "arrowleft", "arrowright", " "].includes(k)) {
+      e.preventDefault();
+    }
+
+    if (k === " " || k === "enter") {
+      if (state.mode === "title" || state.mode === "gameover") {
+        resetGame();
+      } else if (k === " ") {
+        fireTorpedo();
+      }
+    }
+
+    if (k === "r") {
+      resetGame();
+    }
+  });
+
+  window.addEventListener("keyup", (e) => {
+    keys.delete(e.key.toLowerCase());
+  });
+
+  function update(dt) {
+    state.time += dt;
+
+    // Ambient bubbles & sediment always move
+    for (const b of bubbles) {
+      b.y -= b.speed * dt;
+      b.x += Math.sin(state.time * 1.4 + b.drift) * 10 * dt;
+      if (b.y < -10) {
+        b.y = H + 10;
+        b.x = Math.random() * W;
+      }
+    }
+    for (const s of sediment) {
+      s.x += s.vx * dt;
+      s.y += s.vy * dt;
+      if (s.x < -5) s.x = W + 5;
+      if (s.y > H + 5) s.y = -5;
+    }
+
+    // Keyboard periscope movement
+    const moveSpeed = 380;
+    if (keys.has("arrowleft") || keys.has("a")) state.periscope.targetX -= moveSpeed * dt;
+    if (keys.has("arrowright") || keys.has("d")) state.periscope.targetX += moveSpeed * dt;
+    if (keys.has("arrowup") || keys.has("w")) state.periscope.targetY -= moveSpeed * dt;
+    if (keys.has("arrowdown") || keys.has("s")) state.periscope.targetY += moveSpeed * dt;
+
+    if (keys.has("q") || keys.has("-")) {
+      state.periscope.targetRadius = Math.max(
+        state.periscope.minRadius,
+        state.periscope.targetRadius - 120 * dt
+      );
+    }
+    if (keys.has("e") || keys.has("=")) {
+      state.periscope.targetRadius = Math.min(
+        state.periscope.maxRadius,
+        state.periscope.targetRadius + 120 * dt
+      );
+    }
+
+    // Clamp periscope
+    state.periscope.targetX = Math.max(40, Math.min(W - 40, state.periscope.targetX));
+    state.periscope.targetY = Math.max(40, Math.min(H - 40, state.periscope.targetY));
+
+    const smooth = 1 - Math.exp(-14 * dt);
+    state.periscope.x += (state.periscope.targetX - state.periscope.x) * smooth;
+    state.periscope.y += (state.periscope.targetY - state.periscope.y) * smooth;
+    state.periscope.radius += (state.periscope.targetRadius - state.periscope.radius) * smooth;
+    state.periscope.zoom =
+      1 + ((state.periscope.maxRadius - state.periscope.radius) / (state.periscope.maxRadius - state.periscope.minRadius)) * 1.4;
+
+    if (state.shake > 0) state.shake = Math.max(0, state.shake - 22 * dt);
+    if (state.flash > 0) state.flash = Math.max(0, state.flash - 2.6 * dt);
+
+    // Update particles & ripples
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const p = particles[i];
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.vx *= 0.96;
+      p.vy *= 0.96;
+      p.life -= dt;
+      if (p.life <= 0) particles.splice(i, 1);
+    }
+
+    for (let i = ripples.length - 1; i >= 0; i--) {
+      const r = ripples[i];
+      r.r += (r.maxR - r.r) * (1 - Math.exp(-7 * dt));
+      r.alpha -= 1.2 * dt;
+      if (r.alpha <= 0) ripples.splice(i, 1);
+    }
+
+    if (state.mode !== "playing") return;
+
+    // Cooldowns & ammo reload
+    if (state.fireCooldown > 0) state.fireCooldown -= dt;
+    if (state.ammo < state.maxAmmo) {
+      state.reloadTimer += dt;
+      if (state.reloadTimer >= 1.25) {
+        state.reloadTimer = 0;
+        state.ammo += 1;
+      }
+    }
+
+    // Spawning
+    state.spawnTimer -= dt;
+    const interval = Math.max(0.55, 1.65 - (state.wave - 1) * 0.12);
+    if (state.spawnTimer <= 0) {
+      spawnEntity();
+      state.spawnTimer = interval;
+    }
+
+    // Update entities
+    for (let i = entities.length - 1; i >= 0; i--) {
+      const e = entities[i];
+      e.bob += dt * 2.4;
+      e.x += e.vx * dt;
+      e.y += Math.sin(e.bob) * (e.kind === "mine" ? 18 : 8) * dt;
+
+      if (e.x < -110 || e.x > W + 110) {
+        if (e.kind === "sub") {
+          state.hull = Math.max(0, state.hull - 12);
+          state.combo = 0;
+          state.flash = 0.5;
+          state.shake = Math.max(state.shake, 7);
+        }
+        entities.splice(i, 1);
+      }
+    }
+
+    // Update torpedoes & check hits
+    for (let i = torpedoes.length - 1; i >= 0; i--) {
+      const t = torpedoes[i];
+      t.x += t.vx * dt;
+      t.y += t.vy * dt;
+      t.life -= dt;
+
+      // Bubble wake
+      if (Math.random() < 0.7) {
+        particles.push({
+          x: t.x,
+          y: t.y,
+          vx: (Math.random() - 0.5) * 18,
+          vy: (Math.random() - 0.5) * 18,
+          life: 0.25,
+          maxLife: 0.25,
+          r: 2.2,
+          color: "rgba(170, 245, 240, 0.7)",
+        });
+      }
+
+      let hit = false;
+      for (let j = entities.length - 1; j >= 0; j--) {
+        const e = entities[j];
+        const hitR = e.kind === "sub" ? 34 : e.r + 12;
+        if (Math.hypot(t.x - e.x, t.y - e.y) <= hitR) {
+          hit = true;
+          entities.splice(j, 1);
+          state.combo += 1;
+          state.kills += 1;
+          const bonus = e.points + Math.min(state.combo - 1, 5) * 25;
+          state.score += bonus;
+          if (state.score > state.highScore) {
+            state.highScore = state.score;
+            localStorage.setItem("dynamicPeriscopeHigh", String(state.highScore));
+          }
+          if (e.kind === "pod") {
+            state.hull = Math.min(100, state.hull + 10);
+          }
+          const color =
+            e.kind === "pod" ? "#3be8d0" : e.kind === "mine" ? "#f5c542" : "#ff7b3b";
+          spawnExplosion(e.x, e.y, color, 24);
+          state.shake = Math.max(state.shake, 9);
+          state.wave = 1 + Math.floor(state.kills / 8);
+          break;
+        }
+      }
+
+      if (hit || t.life <= 0 || t.y < -20 || t.x < -20 || t.x > W + 20) {
+        if (!hit && t.life <= 0) {
+          spawnExplosion(t.x, t.y, "#55b8c2", 10);
+        }
+        torpedoes.splice(i, 1);
+      }
+    }
+
+    if (state.hull <= 0) {
+      state.mode = "gameover";
+      statusText.textContent = "HULL BREACH // PRESS R TO REDEPLOY";
+    }
+  }
+
+  function drawBackground(bright) {
+    // Deep industrial ocean gradient
+    const bg = ctx.createLinearGradient(0, 0, 0, H);
+    if (bright) {
+      bg.addColorStop(0, "#0b2e38");
+      bg.addColorStop(0.5, "#081f29");
+      bg.addColorStop(1, "#041118");
+    } else {
+      bg.addColorStop(0, "#05141a");
+      bg.addColorStop(0.55, "#030c11");
+      bg.addColorStop(1, "#020609");
+    }
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, W, H);
+
+    // Volumetric shafts from surface
+    for (let i = 0; i < 4; i++) {
+      const sx = 120 + i * 240 + Math.sin(state.time * 0.25 + i) * 28;
+      const shaft = ctx.createLinearGradient(sx, 0, sx + 80, H * 0.85);
+      const a = bright ? 0.08 : 0.028;
+      shaft.addColorStop(0, `rgba(90, 225, 220, ${a})`);
+      shaft.addColorStop(1, "rgba(90, 225, 220, 0)");
+      ctx.fillStyle = shaft;
+      ctx.beginPath();
+      ctx.moveTo(sx - 25, 0);
+      ctx.lineTo(sx + 65, 0);
+      ctx.lineTo(sx + 175, H * 0.85);
+      ctx.lineTo(sx - 5, H * 0.85);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    // Subtle sonar grid
+    ctx.strokeStyle = bright ? "rgba(59, 232, 208, 0.09)" : "rgba(59, 232, 208, 0.03)";
+    ctx.lineWidth = 1;
+    for (let x = 0; x <= W; x += 50) {
+      ctx.beginPath();
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x, H);
+      ctx.stroke();
+    }
+    for (let y = 0; y <= H; y += 50) {
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.lineTo(W, y);
+      ctx.stroke();
+    }
+
+    // Distant industrial bulkhead silhouettes
+    ctx.fillStyle = bright ? "#061821" : "#030b10";
+    for (const s of silhouettes) {
+      ctx.fillRect(s.x, s.y, s.w, s.h);
+      ctx.fillRect(s.x + 12, s.y - 16, s.w - 24, 16);
+    }
+
+    // Vertical steel beams
+    for (const b of beams) {
+      ctx.fillStyle = bright ? "#0c222b" : "#061116";
+      ctx.fillRect(b.x, 0, b.w, H);
+      ctx.strokeStyle = bright ? "rgba(130, 195, 210, 0.16)" : "rgba(100, 160, 175, 0.05)";
+      ctx.strokeRect(b.x + 0.5, 0.5, b.w - 1, H - 1);
+    }
+
+    // Heavy industrial pipes with rivets
+    for (const p of pipes) {
+      ctx.fillStyle = bright ? "#142c36" : "#08141a";
+      ctx.fillRect(p.x, p.y, p.w, p.h);
+      ctx.fillStyle = bright ? "rgba(110, 215, 220, 0.14)" : "rgba(110, 215, 220, 0.04)";
+      if (p.w > p.h) {
+        ctx.fillRect(p.x, p.y, p.w, 3);
+      } else {
+        ctx.fillRect(p.x, p.y, 3, p.h);
+      }
+      if (p.rivets) {
+        ctx.fillStyle = bright ? "#244957" : "#0e2028";
+        if (p.w > p.h) {
+          for (let rx = 20; rx < W; rx += 64) {
+            ctx.beginPath();
+            ctx.arc(rx, p.y + p.h / 2, 2.2, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        } else {
+          for (let ry = 20; ry < H; ry += 64) {
+            ctx.beginPath();
+            ctx.arc(p.x + p.w / 2, ry, 2.2, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+      }
+    }
+
+    // Blinking industrial beacons
+    for (const bc of beacons) {
+      const pulse = 0.45 + 0.55 * Math.sin(state.time * 2.8 + bc.phase);
+      ctx.save();
+      ctx.globalAlpha = bright ? pulse : pulse * 0.45;
+      ctx.fillStyle = bc.color;
+      ctx.shadowColor = bc.color;
+      ctx.shadowBlur = bright ? 16 : 6;
+      ctx.beginPath();
+      ctx.arc(bc.x, bc.y, 4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Ambient sediment & bubbles
+    for (const s of sediment) {
+      ctx.fillStyle = `rgba(140, 210, 215, ${bright ? s.a * 1.4 : s.a * 0.6})`;
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    for (const b of bubbles) {
+      ctx.strokeStyle = bright ? "rgba(160, 240, 245, 0.35)" : "rgba(120, 200, 210, 0.12)";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+  }
+
+  function drawEntities(bright) {
+    for (const e of entities) {
+      ctx.save();
+      ctx.translate(e.x, e.y);
+
+      if (e.kind === "sub") {
+        ctx.scale(e.dir, 1);
+        // Hull
+        ctx.fillStyle = bright ? "#3b5b66" : "#12242c";
+        ctx.beginPath();
+        ctx.ellipse(0, 0, e.w / 2, e.h / 2, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = bright ? "#ff7b3b" : "rgba(255,123,59,0.22)";
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
+
+        // Conning tower
+        ctx.fillStyle = bright ? "#29424b" : "#0e1d24";
+        ctx.fillRect(-10, -20, 22, 12);
+        // Glowing porthole
+        ctx.fillStyle = bright ? "#ff8c4a" : "rgba(255,140,74,0.25)";
+        ctx.beginPath();
+        ctx.arc(16, -2, 3.2, 0, Math.PI * 2);
+        ctx.fill();
+        // Propeller blades
+        ctx.fillStyle = bright ? "#8cc4cc" : "#1b343d";
+        const spin = Math.sin(state.time * 24) * 8;
+        ctx.fillRect(-e.w / 2 - 5, -spin / 2 - 2, 5, spin + 4);
+      } else if (e.kind === "mine") {
+        ctx.fillStyle = bright ? "#2c383e" : "#10181d";
+        ctx.beginPath();
+        ctx.arc(0, 0, e.r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = bright ? "#f5c542" : "rgba(245,197,66,0.2)";
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+
+        // Spikes
+        for (let a = 0; a < 8; a++) {
+          const ang = (a * Math.PI) / 4 + state.time * 0.4;
+          ctx.beginPath();
+          ctx.moveTo(Math.cos(ang) * e.r, Math.sin(ang) * e.r);
+          ctx.lineTo(Math.cos(ang) * (e.r + 7), Math.sin(ang) * (e.r + 7));
+          ctx.stroke();
+        }
+        // Center warning light
+        ctx.fillStyle = Math.sin(state.time * 6 + e.bob) > 0 ? "#ff5b3b" : "#5e241b";
+        ctx.beginPath();
+        ctx.arc(0, 0, 4.5, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        // Bonus data pod
+        ctx.rotate(Math.sin(state.time * 2 + e.bob) * 0.2);
+        ctx.fillStyle = bright ? "#14484d" : "#0a2024";
+        ctx.strokeStyle = bright ? "#3be8d0" : "rgba(59,232,208,0.28)";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(0, -e.r);
+        ctx.lineTo(e.r, 0);
+        ctx.lineTo(0, e.r);
+        ctx.lineTo(-e.r, 0);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = bright ? "#3be8d0" : "rgba(59,232,208,0.22)";
+        ctx.beginPath();
+        ctx.arc(0, 0, 5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      ctx.restore();
+    }
+  }
+
+  function drawTorpedoesAndEffects() {
+    for (const r of ripples) {
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, r.alpha);
+      ctx.strokeStyle = r.color;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(r.x, r.y, r.r, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    for (const t of torpedoes) {
+      const ang = Math.atan2(t.vy, t.vx);
+      ctx.save();
+      ctx.translate(t.x, t.y);
+      ctx.rotate(ang);
+      ctx.fillStyle = "#e8fffa";
+      ctx.shadowColor = "#3be8d0";
+      ctx.shadowBlur = 10;
+      ctx.fillRect(-10, -2.5, 18, 5);
+      ctx.fillStyle = "#3be8d0";
+      ctx.fillRect(6, -1.5, 6, 3);
+      ctx.restore();
+    }
+
+    for (const p of particles) {
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
+      ctx.fillStyle = p.color;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+
+  function drawPeriscopeLens() {
+    const { x, y, radius, zoom } = state.periscope;
+
+    // Outer dark vignette mask outside the lens
+    ctx.save();
+    ctx.fillStyle = "rgba(2, 8, 12, 0.72)";
+    ctx.beginPath();
+    ctx.rect(0, 0, W, H);
+    ctx.arc(x, y, radius, 0, Math.PI * 2, true);
+    ctx.fill("evenodd");
+    ctx.restore();
+
+    // Inner bright clipped world inside the periscope
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(x, y, radius, 0, Math.PI * 2);
+    ctx.clip();
+
+    drawBackground(true);
+    drawEntities(true);
+    drawTorpedoesAndEffects();
+
+    // Subtle glass tint
+    const tint = ctx.createRadialGradient(x, y, radius * 0.2, x, y, radius);
+    tint.addColorStop(0, "rgba(59, 232, 208, 0.04)");
+    tint.addColorStop(0.85, "rgba(59, 232, 208, 0.09)");
+    tint.addColorStop(1, "rgba(2, 12, 16, 0.55)");
+    ctx.fillStyle = tint;
+    ctx.fillRect(x - radius, y - radius, radius * 2, radius * 2);
+
+    // Crosshair lines & ticks
+    ctx.strokeStyle = "rgba(104, 245, 224, 0.55)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(x - radius, y);
+    ctx.lineTo(x - 16, y);
+    ctx.moveTo(x + 16, y);
+    ctx.lineTo(x + radius, y);
+    ctx.moveTo(x, y - radius);
+    ctx.lineTo(x, y - 16);
+    ctx.moveTo(x, y + 16);
+    ctx.lineTo(x, y + radius);
+    ctx.stroke();
+
+    // Range ticks
+    for (let d = 30; d < radius - 14; d += 26) {
+      ctx.beginPath();
+      ctx.moveTo(x + d, y - 4);
+      ctx.lineTo(x + d, y + 4);
+      ctx.moveTo(x - d, y - 4);
+      ctx.lineTo(x - d, y + 4);
+      ctx.moveTo(x - 4, y + d);
+      ctx.lineTo(x + 4, y + d);
+      ctx.moveTo(x - 4, y - d);
+      ctx.lineTo(x + 4, y - d);
+      ctx.stroke();
+    }
+
+    // Center reticle dot
+    ctx.strokeStyle = "#3be8d0";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(x, y, 10, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.restore();
+
+    // Lens metallic bezel ring
+    ctx.save();
+    ctx.strokeStyle = "#3be8d0";
+    ctx.lineWidth = 2.5;
+    ctx.shadowColor = "rgba(59, 232, 208, 0.55)";
+    ctx.shadowBlur = 12;
+    ctx.beginPath();
+    ctx.arc(x, y, radius, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.shadowBlur = 0;
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.16)";
+    ctx.lineWidth = 6;
+    ctx.beginPath();
+    ctx.arc(x, y, radius + 4, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Readouts around bezel
+    ctx.fillStyle = "#8cf5e5";
+    ctx.font = "11px Consolas, monospace";
+    const bearing = Math.round((x / W) * 360)
+      .toString()
+      .padStart(3, "0");
+    const depth = Math.round(120 + (y / H) * 340);
+    ctx.fillText(`BRG ${bearing}°`, x - radius + 6, Math.max(18, y - radius - 8));
+    ctx.fillText(`${depth}M`, x + radius - 34, Math.max(18, y - radius - 8));
+    ctx.fillText(`ZM ${zoom.toFixed(1)}X`, x - 24, Math.min(H - 10, y + radius + 18));
+    ctx.restore();
+  }
+
+  function drawHUD() {
+    ctx.save();
+    ctx.font = "bold 13px Consolas, monospace";
+    ctx.fillStyle = "#c8f2ec";
+    ctx.fillText(`SCORE  ${String(state.score).padStart(5, "0")}`, 20, 28);
+    ctx.fillText(`WAVE   ${state.wave}`, 20, 48);
+
+    ctx.textAlign = "right";
+    ctx.fillText(`HIGH   ${String(state.highScore).padStart(5, "0")}`, W - 20, 28);
+    ctx.fillStyle = state.combo > 1 ? "#f5c542" : "#7ea3ae";
+    ctx.fillText(`COMBO  x${Math.max(1, state.combo)}`, W - 20, 48);
+
+    // Hull integrity bar
+    ctx.textAlign = "center";
+    const barW = 190;
+    const barH = 10;
+    const bx = W / 2 - barW / 2;
+    const by = 20;
+    ctx.fillStyle = "rgba(8, 22, 28, 0.85)";
+    ctx.fillRect(bx - 2, by - 2, barW + 4, barH + 4);
+    ctx.fillStyle = state.hull > 40 ? "#3be8d0" : "#ff6347";
+    ctx.fillRect(bx, by, (barW * state.hull) / 100, barH);
+    ctx.fillStyle = "#a8d8de";
+    ctx.font = "11px Consolas, monospace";
+    ctx.fillText(`HULL ${state.hull}%`, W / 2, by + 25);
+
+    // Torpedo ammo pips bottom center
+    const pipW = 18;
+    const gap = 8;
+    const totalW = state.maxAmmo * pipW + (state.maxAmmo - 1) * gap;
+    const px0 = W / 2 - totalW / 2;
+    for (let i = 0; i < state.maxAmmo; i++) {
+      ctx.fillStyle = i < state.ammo ? "#3be8d0" : "rgba(59, 232, 208, 0.16)";
+      ctx.fillRect(px0 + i * (pipW + gap), H - 24, pipW, 8);
+    }
+
+    ctx.restore();
+  }
+
+  function drawOverlay(title, subtitle, actionLabel) {
+    ctx.save();
+    ctx.fillStyle = "rgba(2, 10, 14, 0.62)";
+    ctx.fillRect(0, 0, W, H);
+
+    ctx.strokeStyle = "rgba(59, 232, 208, 0.45)";
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(W / 2 - 220, H / 2 - 96, 440, 192);
+
+    ctx.textAlign = "center";
+    ctx.fillStyle = "#3be8d0";
+    ctx.font = "bold 36px Consolas, monospace";
+    ctx.fillText(title, W / 2, H / 2 - 30);
+
+    ctx.fillStyle = "#b8dfe5";
+    ctx.font = "14px Consolas, monospace";
+    ctx.fillText(subtitle, W / 2, H / 2 + 12);
+
+    ctx.fillStyle = "#f5c542";
+    ctx.font = "bold 15px Consolas, monospace";
+    const blink = 0.65 + 0.35 * Math.sin(state.time * 4.5);
+    ctx.globalAlpha = blink;
+    ctx.fillText(actionLabel, W / 2, H / 2 + 60);
+    ctx.restore();
+  }
+
+  function render() {
+    ctx.save();
+    if (state.shake > 0) {
+      ctx.translate(
+        (Math.random() - 0.5) * state.shake,
+        (Math.random() - 0.5) * state.shake
+      );
+    }
+
+    drawBackground(false);
+    drawEntities(false);
+    drawTorpedoesAndEffects();
+    drawPeriscopeLens();
+
+    if (state.flash > 0) {
+      ctx.fillStyle = `rgba(255, 90, 54, ${state.flash * 0.28})`;
+      ctx.fillRect(0, 0, W, H);
+    }
+
+    drawHUD();
+
+    if (state.mode === "title") {
+      drawOverlay(
+        "DYNAMIC PERISCOPE",
+        "Scan the trench. Zoom to lock targets. Fire torpedoes.",
+        "[ CLICK OR PRESS SPACE TO DEPLOY ]"
+      );
+    } else if (state.mode === "gameover") {
+      drawOverlay(
+        "HULL BREACHED",
+        `FINAL SCORE: ${state.score}   |   BEST: ${state.highScore}`,
+        "[ CLICK OR PRESS R TO REDEPLOY ]"
+      );
+    }
+
+    ctx.restore();
+  }
+
+  let lastTime = performance.now();
+  function loop(now) {
+    const dt = Math.min(0.05, (now - lastTime) / 1000);
+    lastTime = now;
+    update(dt);
+    render();
+    requestAnimationFrame(loop);
+  }
+
+  initAmbient();
+  requestAnimationFrame(loop);
+})();
