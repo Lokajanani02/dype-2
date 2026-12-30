@@ -473,40 +473,154 @@
     }
   }
 
+  function drawPolygon(points, fill, stroke) {
+    ctx.beginPath();
+    ctx.moveTo(points[0][0], points[0][1]);
+    for (let i = 1; i < points.length; i++) {
+      ctx.lineTo(points[i][0], points[i][1]);
+    }
+    ctx.closePath();
+    ctx.fillStyle = fill;
+    ctx.fill();
+    if (stroke) {
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+    }
+  }
+
+  function drawTurbine(t, bright) {
+    ctx.save();
+    ctx.translate(t.x, t.y);
+
+    // Outer recessed intake chamber
+    const chamber = ctx.createRadialGradient(0, 0, t.r * 0.2, 0, 0, t.r + 16);
+    chamber.addColorStop(0, bright ? "#0b3b44" : "#04161b");
+    chamber.addColorStop(0.75, bright ? "#052028" : "#020d11");
+    chamber.addColorStop(1, bright ? "#0d2b33" : "#041216");
+    ctx.fillStyle = chamber;
+    ctx.beginPath();
+    ctx.arc(0, 0, t.r + 14, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Glowing coolant ring inside housing
+    ctx.strokeStyle = bright ? "rgba(59, 232, 208, 0.42)" : "rgba(59, 232, 208, 0.14)";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(0, 0, t.r + 2, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Rotating turbine blades
+    ctx.save();
+    ctx.rotate(state.time * t.speed * t.dir);
+    for (let i = 0; i < t.blades; i++) {
+      ctx.save();
+      ctx.rotate((i * Math.PI * 2) / t.blades);
+      ctx.fillStyle = bright ? "#17464f" : "#0a2026";
+      ctx.strokeStyle = bright ? "rgba(112, 224, 218, 0.32)" : "rgba(70, 160, 168, 0.08)";
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(10, -7);
+      ctx.quadraticCurveTo(t.r * 0.55, -20, t.r - 6, -5);
+      ctx.lineTo(t.r - 8, 9);
+      ctx.quadraticCurveTo(t.r * 0.48, 12, 10, 6);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+    ctx.restore();
+
+    // Outer steel housing ring
+    ctx.strokeStyle = bright ? "#1e4b56" : "#0b1f25";
+    ctx.lineWidth = 11;
+    ctx.beginPath();
+    ctx.arc(0, 0, t.r + 9, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Housing bolts
+    ctx.fillStyle = bright ? "#3b7582" : "#142f36";
+    for (let i = 0; i < 12; i++) {
+      const a = (i * Math.PI * 2) / 12;
+      ctx.beginPath();
+      ctx.arc(Math.cos(a) * (t.r + 9), Math.sin(a) * (t.r + 9), 2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Center glowing turbine hub
+    const pulse = 0.72 + 0.28 * Math.sin(state.time * 3.2 + t.x * 0.01);
+    ctx.fillStyle = bright ? "#0f2e36" : "#06161b";
+    ctx.beginPath();
+    ctx.arc(0, 0, 18, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = bright
+      ? `rgba(82, 255, 216, ${0.55 * pulse})`
+      : `rgba(59, 232, 208, ${0.22 * pulse})`;
+    ctx.beginPath();
+    ctx.arc(0, 0, 8.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Support cross-struts
+    ctx.strokeStyle = bright ? "rgba(25, 68, 76, 0.85)" : "rgba(10, 30, 36, 0.7)";
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(-t.r - 12, 0);
+    ctx.lineTo(-18, 0);
+    ctx.moveTo(18, 0);
+    ctx.lineTo(t.r + 12, 0);
+    ctx.stroke();
+
+    ctx.restore();
+  }
+
   function drawBackground(bright) {
-    // Deep industrial ocean gradient
+    // Deep blue-green hydroelectric ocean gradient
     const bg = ctx.createLinearGradient(0, 0, 0, H);
     if (bright) {
-      bg.addColorStop(0, "#0b2e38");
-      bg.addColorStop(0.5, "#081f29");
-      bg.addColorStop(1, "#041118");
+      bg.addColorStop(0, "#0a363f");
+      bg.addColorStop(0.5, "#06222b");
+      bg.addColorStop(1, "#031218");
     } else {
-      bg.addColorStop(0, "#05141a");
-      bg.addColorStop(0.55, "#030c11");
-      bg.addColorStop(1, "#020609");
+      bg.addColorStop(0, "#04181e");
+      bg.addColorStop(0.55, "#020f14");
+      bg.addColorStop(1, "#01070a");
     }
     ctx.fillStyle = bg;
     ctx.fillRect(0, 0, W, H);
 
-    // Volumetric shafts from surface
+    // Subtle water caustics ripple near top surface
+    ctx.strokeStyle = bright ? "rgba(92, 235, 220, 0.12)" : "rgba(70, 200, 195, 0.04)";
+    ctx.lineWidth = 2;
+    for (let row = 0; row < 3; row++) {
+      ctx.beginPath();
+      const baseY = 26 + row * 24;
+      for (let x = 0; x <= W; x += 28) {
+        const wy = baseY + Math.sin(x * 0.018 + state.time * 1.4 + row * 1.9) * 6;
+        if (x === 0) ctx.moveTo(x, wy);
+        else ctx.lineTo(x, wy);
+      }
+      ctx.stroke();
+    }
+
+    // Volumetric light shafts from above
     for (let i = 0; i < 4; i++) {
-      const sx = 120 + i * 240 + Math.sin(state.time * 0.25 + i) * 28;
-      const shaft = ctx.createLinearGradient(sx, 0, sx + 80, H * 0.85);
-      const a = bright ? 0.08 : 0.028;
-      shaft.addColorStop(0, `rgba(90, 225, 220, ${a})`);
-      shaft.addColorStop(1, "rgba(90, 225, 220, 0)");
+      const sx = 140 + i * 225 + Math.sin(state.time * 0.28 + i) * 26;
+      const shaft = ctx.createLinearGradient(sx, 0, sx + 90, H * 0.88);
+      const a = bright ? 0.085 : 0.03;
+      shaft.addColorStop(0, `rgba(76, 230, 212, ${a})`);
+      shaft.addColorStop(1, "rgba(76, 230, 212, 0)");
       ctx.fillStyle = shaft;
       ctx.beginPath();
-      ctx.moveTo(sx - 25, 0);
-      ctx.lineTo(sx + 65, 0);
-      ctx.lineTo(sx + 175, H * 0.85);
-      ctx.lineTo(sx - 5, H * 0.85);
+      ctx.moveTo(sx - 28, 0);
+      ctx.lineTo(sx + 62, 0);
+      ctx.lineTo(sx + 185, H * 0.88);
+      ctx.lineTo(sx - 10, H * 0.88);
       ctx.closePath();
       ctx.fill();
     }
 
     // Subtle sonar grid
-    ctx.strokeStyle = bright ? "rgba(59, 232, 208, 0.09)" : "rgba(59, 232, 208, 0.03)";
+    ctx.strokeStyle = bright ? "rgba(59, 232, 208, 0.08)" : "rgba(59, 232, 208, 0.025)";
     ctx.lineWidth = 1;
     for (let x = 0; x <= W; x += 50) {
       ctx.beginPath();
@@ -521,33 +635,48 @@
       ctx.stroke();
     }
 
-    // Distant industrial bulkhead silhouettes
-    ctx.fillStyle = bright ? "#061821" : "#030b10";
+    // Hydroelectric turbine bays
+    for (const t of turbines) {
+      drawTurbine(t, bright);
+    }
+
+    // Distant turbine hall silhouettes along the trench floor
+    ctx.fillStyle = bright ? "#061d25" : "#030c10";
     for (const s of silhouettes) {
       ctx.fillRect(s.x, s.y, s.w, s.h);
       ctx.fillRect(s.x + 12, s.y - 16, s.w - 24, 16);
     }
 
-    // Vertical steel beams
-    for (const b of beams) {
-      ctx.fillStyle = bright ? "#0c222b" : "#061116";
-      ctx.fillRect(b.x, 0, b.w, H);
-      ctx.strokeStyle = bright ? "rgba(130, 195, 210, 0.16)" : "rgba(100, 160, 175, 0.05)";
-      ctx.strokeRect(b.x + 0.5, 0.5, b.w - 1, H - 1);
-    }
-
-    // Heavy industrial pipes with rivets
+    // Heavy industrial pipes with rivets and glowing flow indicators
     for (const p of pipes) {
-      ctx.fillStyle = bright ? "#142c36" : "#08141a";
+      ctx.fillStyle = bright ? "#12313b" : "#07161c";
       ctx.fillRect(p.x, p.y, p.w, p.h);
-      ctx.fillStyle = bright ? "rgba(110, 215, 220, 0.14)" : "rgba(110, 215, 220, 0.04)";
+      ctx.fillStyle = bright ? "rgba(110, 225, 220, 0.16)" : "rgba(110, 225, 220, 0.05)";
       if (p.w > p.h) {
         ctx.fillRect(p.x, p.y, p.w, 3);
       } else {
         ctx.fillRect(p.x, p.y, 3, p.h);
       }
+
+      if (p.flow) {
+        ctx.strokeStyle = bright ? "rgba(59, 232, 208, 0.35)" : "rgba(59, 232, 208, 0.1)";
+        ctx.lineWidth = 2;
+        ctx.setLineDash([16, 22]);
+        ctx.lineDashOffset = -state.time * 42;
+        ctx.beginPath();
+        if (p.w > p.h) {
+          ctx.moveTo(p.x, p.y + p.h / 2);
+          ctx.lineTo(p.x + p.w, p.y + p.h / 2);
+        } else {
+          ctx.moveTo(p.x + p.w / 2, p.y);
+          ctx.lineTo(p.x + p.w / 2, p.y + p.h);
+        }
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+
       if (p.rivets) {
-        ctx.fillStyle = bright ? "#244957" : "#0e2028";
+        ctx.fillStyle = bright ? "#245460" : "#0e232a";
         if (p.w > p.h) {
           for (let rx = 20; rx < W; rx += 64) {
             ctx.beginPath();
@@ -564,14 +693,28 @@
       }
     }
 
-    // Blinking industrial beacons
+    // Layered rocky canyon walls framing the left and right edges
+    drawPolygon(
+      leftWall,
+      bright ? "#0a2026" : "#040f13",
+      bright ? "rgba(62, 165, 168, 0.2)" : "rgba(35, 95, 100, 0.08)"
+    );
+    drawPolygon(leftWallInner, bright ? "#06151a" : "#02090c");
+    drawPolygon(
+      rightWall,
+      bright ? "#0a2026" : "#040f13",
+      bright ? "rgba(62, 165, 168, 0.2)" : "rgba(35, 95, 100, 0.08)"
+    );
+    drawPolygon(rightWallInner, bright ? "#06151a" : "#02090c");
+
+    // Glowing industrial warning beacons
     for (const bc of beacons) {
       const pulse = 0.45 + 0.55 * Math.sin(state.time * 2.8 + bc.phase);
       ctx.save();
       ctx.globalAlpha = bright ? pulse : pulse * 0.45;
       ctx.fillStyle = bc.color;
       ctx.shadowColor = bc.color;
-      ctx.shadowBlur = bright ? 16 : 6;
+      ctx.shadowBlur = bright ? 14 : 6;
       ctx.beginPath();
       ctx.arc(bc.x, bc.y, 4, 0, Math.PI * 2);
       ctx.fill();
@@ -580,13 +723,13 @@
 
     // Ambient sediment & bubbles
     for (const s of sediment) {
-      ctx.fillStyle = `rgba(140, 210, 215, ${bright ? s.a * 1.4 : s.a * 0.6})`;
+      ctx.fillStyle = `rgba(140, 220, 220, ${bright ? s.a * 1.4 : s.a * 0.6})`;
       ctx.beginPath();
       ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
       ctx.fill();
     }
     for (const b of bubbles) {
-      ctx.strokeStyle = bright ? "rgba(160, 240, 245, 0.35)" : "rgba(120, 200, 210, 0.12)";
+      ctx.strokeStyle = bright ? "rgba(155, 245, 240, 0.36)" : "rgba(115, 205, 205, 0.12)";
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
