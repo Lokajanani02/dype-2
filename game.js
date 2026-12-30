@@ -3,6 +3,71 @@
   const ctx = canvas.getContext("2d");
   const statusText = document.getElementById("statusText");
 
+  // Lightweight procedural Web Audio API sound effects (no external files)
+  let audioCtx = null;
+  let soundMuted = false;
+  let lastRotTick = 0;
+
+  function ensureAudio() {
+    if (!audioCtx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (AC) audioCtx = new AC();
+    }
+    if (audioCtx && audioCtx.state === "suspended") {
+      audioCtx.resume().catch(() => {});
+    }
+  }
+
+  function playTone(freqStart, freqEnd, duration, type = "sine", vol = 0.08) {
+    if (soundMuted || !audioCtx) return;
+    try {
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freqStart, audioCtx.currentTime);
+      osc.frequency.exponentialRampToValueAtTime(
+        Math.max(20, freqEnd),
+        audioCtx.currentTime + duration
+      );
+      gain.gain.setValueAtTime(vol, audioCtx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + duration);
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start();
+      osc.stop(audioCtx.currentTime + duration);
+    } catch (_) {}
+  }
+
+  function sfxRotate() {
+    const now = performance.now();
+    if (now - lastRotTick < 95) return;
+    lastRotTick = now;
+    playTone(135, 90, 0.045, "triangle", 0.045);
+  }
+
+  function sfxFire() {
+    playTone(260, 75, 0.16, "sawtooth", 0.06);
+  }
+
+  function sfxCollision() {
+    playTone(140, 38, 0.24, "square", 0.09);
+  }
+
+  function sfxScan() {
+    playTone(620, 880, 0.12, "sine", 0.065);
+  }
+
+  function sfxLevelComplete() {
+    playTone(440, 554, 0.14, "sine", 0.08);
+    setTimeout(() => playTone(554, 659, 0.16, "sine", 0.08), 110);
+    setTimeout(() => playTone(659, 880, 0.28, "sine", 0.09), 230);
+  }
+
+  function sfxFailure() {
+    playTone(240, 150, 0.22, "sawtooth", 0.08);
+    setTimeout(() => playTone(150, 68, 0.42, "sawtooth", 0.09), 180);
+  }
+
   const W = canvas.width;
   const H = canvas.height;
 
@@ -364,6 +429,7 @@
     state.fireCooldown = 0.22;
     state.player.recoil = 8;
     state.shake = Math.max(state.shake, 4);
+    sfxFire();
     ripples.push({
       x: startX,
       y: startY,
@@ -385,6 +451,7 @@
 
   canvas.addEventListener("mousedown", (e) => {
     if (e.button !== 0) return;
+    ensureAudio();
     if (state.mode === "title" || state.mode === "gameover" || state.mode === "win") {
       resetGame(1);
     } else if (state.mode === "levelcomplete") {
@@ -409,8 +476,15 @@
   );
 
   window.addEventListener("keydown", (e) => {
+    ensureAudio();
     const k = e.key.toLowerCase();
     keys.add(k);
+
+    if (k === "m") {
+      soundMuted = !soundMuted;
+      statusText.textContent = soundMuted ? "AUDIO MUTED" : "AUDIO ACTIVE";
+      return;
+    }
 
     if (["arrowup", "arrowdown", "arrowleft", "arrowright", " "].includes(k)) {
       e.preventDefault();
@@ -575,6 +649,7 @@
     if (wheelInput !== 0) {
       p.wheelSpeed += wheelInput * 18 * dt;
       p.wheelSpeed = Math.max(-maxWheelSpeed, Math.min(maxWheelSpeed, p.wheelSpeed));
+      sfxRotate();
     } else {
       // Natural mechanical damping when coasting
       p.wheelSpeed *= Math.exp(-2.8 * dt);
@@ -628,9 +703,11 @@
           if (state.level === 2 && state.mode === "playing") {
             if (c.id === 0 && !dualScan.upper) {
               dualScan.upper = true;
+              sfxScan();
               ripples.push({ x: probeX, y: probeY, r: 8, maxR: 52, alpha: 0.8, color: "#52ffd8" });
             } else if (c.id === 2 && !dualScan.lower) {
               dualScan.lower = true;
+              sfxScan();
               ripples.push({ x: probeX, y: probeY, r: 8, maxR: 52, alpha: 0.8, color: "#52ffd8" });
             }
           }
@@ -663,6 +740,7 @@
         state.flash = 0.7;
         state.shake = Math.max(state.shake, 10);
         p.hitCooldown = 0.85;
+        sfxCollision();
         const pushX = (p.x - s.x) / (colDist || 1);
         const pushY = (p.y - s.y) / (colDist || 1);
         p.vx += pushX * 260;
@@ -843,6 +921,7 @@
 
       if (state.hull <= 0) {
       state.mode = "gameover";
+      sfxFailure();
       statusText.textContent = "HULL BREACH // PRESS R TO REDEPLOY";
     }
 
@@ -854,6 +933,7 @@
       const exitY = safe.y + safe.h / 2;
       if (exitUnlocked && Math.hypot(p.x - exitX, p.y - exitY) <= 46) {
         state.mode = state.level === 1 ? "levelcomplete" : "win";
+        sfxLevelComplete();
         state.score += 500 + state.hull * 5;
         if (state.score > state.highScore) {
           state.highScore = state.score;
@@ -1592,77 +1672,121 @@
 
   function drawHUD() {
     ctx.save();
+
+    // Top-left panel: Score & Level badge
+    ctx.fillStyle = "rgba(4, 18, 24, 0.78)";
+    ctx.strokeStyle = "rgba(59, 232, 208, 0.3)";
+    ctx.lineWidth = 1;
+    ctx.fillRect(14, 10, 178, 48);
+    ctx.strokeRect(14, 10, 178, 48);
+
+    ctx.textAlign = "left";
     ctx.font = "bold 13px Consolas, monospace";
     ctx.fillStyle = "#c8f2ec";
-    ctx.fillText(`SCORE  ${String(state.score).padStart(5, "0")}`, 20, 28);
-    ctx.fillText(`LVL ${state.level}  //  W${state.wave}`, 20, 48);
+    ctx.fillText(`SCORE  ${String(state.score).padStart(5, "0")}`, 24, 30);
+    ctx.fillStyle = "#52ffd8";
+    ctx.font = "bold 12px Consolas, monospace";
+    ctx.fillText(`LVL ${state.level}  //  WAVE ${state.wave}`, 24, 49);
+
+    // Top-right panel: High score, Combo & Mute indicator
+    ctx.fillStyle = "rgba(4, 18, 24, 0.78)";
+    ctx.fillRect(W - 192, 10, 178, 48);
+    ctx.strokeRect(W - 192, 10, 178, 48);
 
     ctx.textAlign = "right";
-    ctx.fillText(`HIGH   ${String(state.highScore).padStart(5, "0")}`, W - 20, 28);
+    ctx.font = "bold 13px Consolas, monospace";
+    ctx.fillStyle = "#c8f2ec";
+    ctx.fillText(`HIGH  ${String(state.highScore).padStart(5, "0")}`, W - 24, 30);
     ctx.fillStyle = state.combo > 1 ? "#f5c542" : "#7ea3ae";
-    ctx.fillText(`COMBO  x${Math.max(1, state.combo)}`, W - 20, 48);
+    ctx.font = "11px Consolas, monospace";
+    ctx.fillText(
+      `COMBO x${Math.max(1, state.combo)}  |  ${soundMuted ? "MUTE" : "SFX"}`,
+      W - 24,
+      49
+    );
 
-    // Hull integrity bar
+    // Top-center panel: Segmented Health/Hull bar & Visibility/Route indicator
+    const panelW = 248;
+    ctx.fillStyle = "rgba(4, 18, 24, 0.8)";
+    ctx.fillRect(W / 2 - panelW / 2, 10, panelW, state.level === 2 ? 66 : 50);
+    ctx.strokeRect(W / 2 - panelW / 2, 10, panelW, state.level === 2 ? 66 : 50);
+
     ctx.textAlign = "center";
-    const barW = 190;
+    const barW = 200;
     const barH = 10;
     const bx = W / 2 - barW / 2;
-    const by = 20;
-    ctx.fillStyle = "rgba(8, 22, 28, 0.85)";
-    ctx.fillRect(bx - 2, by - 2, barW + 4, barH + 4);
-    ctx.fillStyle = state.hull > 40 ? "#3be8d0" : "#ff6347";
+    const by = 18;
+    ctx.fillStyle = "rgba(8, 22, 28, 0.9)";
+    ctx.fillRect(bx - 1, by - 1, barW + 2, barH + 2);
+    const hullColor = state.hull > 55 ? "#3be8d0" : state.hull > 30 ? "#f5c542" : "#ff5e3a";
+    ctx.fillStyle = hullColor;
     ctx.fillRect(bx, by, (barW * state.hull) / 100, barH);
-    ctx.fillStyle = "#a8d8de";
-    ctx.font = "11px Consolas, monospace";
-    ctx.fillText(`HULL ${state.hull}%`, W / 2, by + 25);
+    // Segmented ticks
+    ctx.strokeStyle = "rgba(4, 18, 24, 0.7)";
+    for (let i = 1; i < 5; i++) {
+      const txTick = bx + (barW * i) / 5;
+      ctx.beginPath();
+      ctx.moveTo(txTick, by);
+      ctx.lineTo(txTick, by + barH);
+      ctx.stroke();
+    }
 
-    // Active spotlight corridor detection readout
+    ctx.fillStyle = hullColor;
+    ctx.font = "bold 11px Consolas, monospace";
+    ctx.fillText(`HULL ${state.hull}%`, W / 2, by + 23);
+
+    // Visibility / route indicator
     if (detectedCorridor) {
       const safe = detectedCorridor.id === safeCorridorIndex;
       ctx.fillStyle = safe ? "#52ffd8" : "#ff7b54";
       ctx.fillText(
-        `ROUTE: ${detectedCorridor.label} [${safe ? "SAFE" : "UNSAFE"}]`,
+        `VISIBILITY: ${detectedCorridor.label} [${safe ? "SAFE" : "UNSAFE"}]`,
         W / 2,
-        by + 42
+        by + 37
       );
     } else {
       ctx.fillStyle = "#6b8e99";
-      ctx.fillText("ROUTE: SCANNING...", W / 2, by + 42);
+      ctx.fillText("VISIBILITY: SCANNING...", W / 2, by + 37);
     }
     if (state.level === 2) {
       const u = dualScan.upper ? "✓" : " ";
       const l = dualScan.lower ? "✓" : " ";
       ctx.fillStyle = dualScan.upper && dualScan.lower ? "#52ffd8" : "#f5c542";
-      ctx.fillText(`SCAN [${u}] UPPER   [${l}] LOWER`, W / 2, by + 58);
+      ctx.fillText(`SCAN [${u}] UPPER   [${l}] LOWER`, W / 2, by + 51);
     }
 
-    // Torpedo ammo pips bottom center
-    const pipW = 18;
+    // Bottom-center torpedo ammo pips
+    const pipW = 20;
     const gap = 8;
     const totalW = state.maxAmmo * pipW + (state.maxAmmo - 1) * gap;
     const px0 = W / 2 - totalW / 2;
+    ctx.fillStyle = "rgba(4, 18, 24, 0.78)";
+    ctx.fillRect(px0 - 10, H - 30, totalW + 20, 20);
+    ctx.strokeRect(px0 - 10, H - 30, totalW + 20, 20);
     for (let i = 0; i < state.maxAmmo; i++) {
       ctx.fillStyle = i < state.ammo ? "#3be8d0" : "rgba(59, 232, 208, 0.16)";
       ctx.fillRect(px0 + i * (pipW + gap), H - 24, pipW, 8);
     }
 
-    // Backspin torque meter bottom left
+    // Bottom-left polished torque meter panel
     const tVal = Math.round(state.player.torque);
-    const tBarW = 150;
+    const tBarW = 156;
     const tBarH = 9;
-    const tx = 20;
-    const ty = H - 26;
-    const tColor =
-      tVal > 75 ? "#ff5e3a" : tVal > 42 ? "#f5c542" : "#3be8d0";
+    const tx = 22;
+    const ty = H - 24;
+    const tColor = tVal > 75 ? "#ff5e3a" : tVal > 42 ? "#f5c542" : "#3be8d0";
+    ctx.fillStyle = "rgba(4, 18, 24, 0.78)";
+    ctx.fillRect(14, H - 46, 174, 38);
+    ctx.strokeRect(14, H - 46, 174, 38);
     ctx.textAlign = "left";
     ctx.font = "bold 11px Consolas, monospace";
     ctx.fillStyle = tColor;
     ctx.fillText(
-      `TORQUE ${String(tVal).padStart(3, " ")}%${tVal > 75 ? " [BACKSPIN!]" : ""}`,
+      `TORQUE ${String(tVal).padStart(3, " ")}%${tVal > 75 ? " [!]" : ""}`,
       tx,
       ty - 6
     );
-    ctx.fillStyle = "rgba(8, 22, 28, 0.85)";
+    ctx.fillStyle = "rgba(8, 22, 28, 0.9)";
     ctx.fillRect(tx - 1, ty - 1, tBarW + 2, tBarH + 2);
     ctx.fillStyle = tColor;
     ctx.fillRect(tx, ty, (tBarW * tVal) / 100, tBarH);
