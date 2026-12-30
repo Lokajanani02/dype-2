@@ -104,6 +104,15 @@
     { x: 718, y: 518, w: 112, h: 82 },
   ];
 
+  // Safe corridor detection bands
+  const corridors = [
+    { id: 0, label: "UPPER", y: 138, h: 102 },
+    { id: 1, label: "CENTER", y: 248, h: 104 },
+    { id: 2, label: "LOWER", y: 360, h: 102 },
+  ];
+  let safeCorridorIndex = 1;
+  let detectedCorridor = null;
+
   function initAmbient() {
     bubbles.length = 0;
     sediment.length = 0;
@@ -158,6 +167,8 @@
     state.player.vy = 0;
     state.player.wheelAngle = 0;
     state.player.wheelSpeed = 0;
+    safeCorridorIndex = Math.floor(Math.random() * corridors.length);
+    detectedCorridor = null;
     statusText.textContent = "ACTIVE SCAN // WEAPONS HOT";
   }
 
@@ -441,6 +452,22 @@
       });
     }
 
+    // Detect which corridor the rotating spotlight is currently pointing into
+    const spotOriginX = p.x + 12 + Math.cos(p.aimAngle) * 38;
+    const spotOriginY = p.y - 4 + Math.sin(p.aimAngle) * 38;
+    const spotAngle = p.aimAngle + p.wheelAngle * 0.35;
+    const probeX = spotOriginX + Math.cos(spotAngle) * 260;
+    const probeY = spotOriginY + Math.sin(spotAngle) * 260;
+    detectedCorridor = null;
+    if (probeX > 140 && probeX < W - 100) {
+      for (const c of corridors) {
+        if (probeY >= c.y && probeY <= c.y + c.h) {
+          detectedCorridor = c;
+          break;
+        }
+      }
+    }
+
     if (state.shake > 0) state.shake = Math.max(0, state.shake - 22 * dt);
     if (state.flash > 0) state.flash = Math.max(0, state.flash - 2.6 * dt);
 
@@ -543,7 +570,11 @@
             e.kind === "pod" ? "#3be8d0" : e.kind === "mine" ? "#f5c542" : "#ff7b3b";
           spawnExplosion(e.x, e.y, color, 24);
           state.shake = Math.max(state.shake, 9);
-          state.wave = 1 + Math.floor(state.kills / 8);
+          const nextWave = 1 + Math.floor(state.kills / 8);
+          if (nextWave !== state.wave) {
+            state.wave = nextWave;
+            safeCorridorIndex = (safeCorridorIndex + 1 + Math.floor(Math.random() * 2)) % corridors.length;
+          }
           break;
         }
       }
@@ -976,6 +1007,7 @@
     ctx.clip();
 
     drawBackground(true);
+    drawCorridors();
     drawEntities(true);
     drawTorpedoesAndEffects();
 
@@ -1074,6 +1106,74 @@
     ctx.restore();
   }
 
+  function drawCorridors() {
+    for (const c of corridors) {
+      const isSafe = c.id === safeCorridorIndex;
+      const isIlluminated = detectedCorridor && detectedCorridor.id === c.id;
+      const x0 = 152;
+      const w = W - 294;
+      const midY = c.y + c.h / 2;
+
+      ctx.save();
+      if (isSafe) {
+        const alpha = isIlluminated ? 0.2 : 0.06;
+        ctx.fillStyle = `rgba(59, 232, 208, ${alpha})`;
+        ctx.fillRect(x0, c.y, w, c.h);
+
+        ctx.strokeStyle = isIlluminated ? "rgba(82, 255, 216, 0.85)" : "rgba(59, 232, 208, 0.25)";
+        ctx.lineWidth = isIlluminated ? 2.5 : 1;
+        ctx.setLineDash([12, 10]);
+        ctx.lineDashOffset = -state.time * 40;
+        ctx.strokeRect(x0, c.y, w, c.h);
+        ctx.setLineDash([]);
+
+        // Animated safe directional chevrons
+        ctx.strokeStyle = isIlluminated ? "rgba(82, 255, 216, 0.78)" : "rgba(59, 232, 208, 0.2)";
+        ctx.lineWidth = 2;
+        const offset = (state.time * 55) % 80;
+        for (let cx = x0 + 40 + offset; cx < x0 + w - 30; cx += 80) {
+          ctx.beginPath();
+          ctx.moveTo(cx - 10, midY - 12);
+          ctx.lineTo(cx + 4, midY);
+          ctx.lineTo(cx - 10, midY + 12);
+          ctx.stroke();
+        }
+
+        if (isIlluminated) {
+          ctx.fillStyle = "#52ffd8";
+          ctx.font = "bold 12px Consolas, monospace";
+          ctx.fillText(`SAFE CORRIDOR // ${c.label}`, x0 + 14, c.y + 20);
+        }
+      } else {
+        const alpha = isIlluminated ? 0.16 : 0.03;
+        ctx.fillStyle = `rgba(255, 92, 64, ${alpha})`;
+        ctx.fillRect(x0, c.y, w, c.h);
+
+        ctx.strokeStyle = isIlluminated ? "rgba(255, 108, 74, 0.8)" : "rgba(255, 92, 64, 0.18)";
+        ctx.lineWidth = isIlluminated ? 2 : 1;
+        ctx.strokeRect(x0, c.y, w, c.h);
+
+        if (isIlluminated) {
+          // Hazard diagonal warning ticks along edges
+          ctx.strokeStyle = "rgba(255, 120, 74, 0.45)";
+          ctx.lineWidth = 2;
+          for (let hx = x0 + 16; hx < x0 + w - 16; hx += 36) {
+            ctx.beginPath();
+            ctx.moveTo(hx, c.y);
+            ctx.lineTo(hx - 10, c.y + 12);
+            ctx.moveTo(hx, c.y + c.h);
+            ctx.lineTo(hx - 10, c.y + c.h - 12);
+            ctx.stroke();
+          }
+          ctx.fillStyle = "#ff7b54";
+          ctx.font = "bold 12px Consolas, monospace";
+          ctx.fillText(`UNSAFE // ${c.label} HAZARD`, x0 + 14, c.y + 20);
+        }
+      }
+      ctx.restore();
+    }
+  }
+
   function drawHUD() {
     ctx.save();
     ctx.font = "bold 13px Consolas, monospace";
@@ -1099,6 +1199,20 @@
     ctx.fillStyle = "#a8d8de";
     ctx.font = "11px Consolas, monospace";
     ctx.fillText(`HULL ${state.hull}%`, W / 2, by + 25);
+
+    // Active spotlight corridor detection readout
+    if (detectedCorridor) {
+      const safe = detectedCorridor.id === safeCorridorIndex;
+      ctx.fillStyle = safe ? "#52ffd8" : "#ff7b54";
+      ctx.fillText(
+        `ROUTE: ${detectedCorridor.label} [${safe ? "SAFE" : "UNSAFE"}]`,
+        W / 2,
+        by + 42
+      );
+    } else {
+      ctx.fillStyle = "#6b8e99";
+      ctx.fillText("ROUTE: SCANNING...", W / 2, by + 42);
+    }
 
     // Torpedo ammo pips bottom center
     const pipW = 18;
