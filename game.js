@@ -154,7 +154,7 @@
       minX: 360,
       maxX: 640,
       baseY: 192,
-      speed: 62,
+      speed: 68,
       dir: 1,
       visionRange: 132,
       halfAngle: 0.32,
@@ -169,7 +169,7 @@
       minX: 360,
       maxX: 640,
       baseY: 408,
-      speed: 58,
+      speed: 68,
       dir: -1,
       visionRange: 132,
       halfAngle: 0.32,
@@ -186,6 +186,9 @@
     { x: 255, y: 152, w: 28, h: 68, label: "" },
     { x: 710, y: 380, w: 28, h: 68, label: "" },
   ];
+
+  // Level 2 dual-target spotlight scan tracking
+  let dualScan = { upper: false, lower: false };
 
   function initAmbient() {
     bubbles.length = 0;
@@ -249,9 +252,13 @@
     safeCorridorIndex =
       targetLevel === 2 ? (Math.random() < 0.5 ? 0 : 2) : Math.floor(Math.random() * corridors.length);
     detectedCorridor = null;
+    dualScan = { upper: false, lower: false };
     for (const s of sentries) {
       s.alert = false;
       s.alertCooldown = 0;
+      if (s.minLevel === 2) {
+        s.x = s.dir > 0 ? s.minX + 10 : s.maxX - 10;
+      }
     }
     statusText.textContent =
       targetLevel === 2
@@ -593,6 +600,15 @@
       for (const c of corridors) {
         if (probeY >= c.y && probeY <= c.y + c.h) {
           detectedCorridor = c;
+          if (state.level === 2 && state.mode === "playing") {
+            if (c.id === 0 && !dualScan.upper) {
+              dualScan.upper = true;
+              ripples.push({ x: probeX, y: probeY, r: 8, maxR: 52, alpha: 0.8, color: "#52ffd8" });
+            } else if (c.id === 2 && !dualScan.lower) {
+              dualScan.lower = true;
+              ripples.push({ x: probeX, y: probeY, r: 8, maxR: 52, alpha: 0.8, color: "#52ffd8" });
+            }
+          }
           break;
         }
       }
@@ -805,12 +821,13 @@
       statusText.textContent = "HULL BREACH // PRESS R TO REDEPLOY";
     }
 
-    // Level 1 Objective: Reach the exit point at the end of the safe corridor
+    // Objective: Reach the exit point (Level 2 requires scanning both split lanes first)
     if (state.mode === "playing") {
+      const exitUnlocked = state.level < 2 || (dualScan.upper && dualScan.lower);
       const safe = corridors[safeCorridorIndex];
       const exitX = W - 122;
       const exitY = safe.y + safe.h / 2;
-      if (Math.hypot(p.x - exitX, p.y - exitY) <= 46) {
+      if (exitUnlocked && Math.hypot(p.x - exitX, p.y - exitY) <= 46) {
         state.mode = "levelcomplete";
         state.score += 500 + state.hull * 5;
         if (state.score > state.highScore) {
@@ -1531,19 +1548,20 @@
     ctx.setLineDash([]);
     ctx.restore();
 
-    // Inner portal core
-    ctx.fillStyle = "rgba(18, 92, 88, 0.85)";
-    ctx.strokeStyle = "#b8fff0";
+    // Inner portal core (locked amber on Level 2 until both split lanes are scanned)
+    const exitUnlocked = state.level < 2 || (dualScan.upper && dualScan.lower);
+    ctx.fillStyle = exitUnlocked ? "rgba(18, 92, 88, 0.85)" : "rgba(78, 52, 18, 0.85)";
+    ctx.strokeStyle = exitUnlocked ? "#b8fff0" : "#f5c542";
     ctx.lineWidth = 1.8;
     ctx.beginPath();
     ctx.arc(0, 0, 17, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
 
-    ctx.fillStyle = "#e8fff9";
+    ctx.fillStyle = exitUnlocked ? "#e8fff9" : "#ffd97d";
     ctx.font = "bold 10px Consolas, monospace";
     ctx.textAlign = "center";
-    ctx.fillText("EXIT", 0, 4);
+    ctx.fillText(exitUnlocked ? "EXIT" : "LOCK", 0, 4);
     ctx.restore();
   }
 
@@ -1585,6 +1603,12 @@
     } else {
       ctx.fillStyle = "#6b8e99";
       ctx.fillText("ROUTE: SCANNING...", W / 2, by + 42);
+    }
+    if (state.level === 2) {
+      const u = dualScan.upper ? "✓" : " ";
+      const l = dualScan.lower ? "✓" : " ";
+      ctx.fillStyle = dualScan.upper && dualScan.lower ? "#52ffd8" : "#f5c542";
+      ctx.fillText(`SCAN [${u}] UPPER   [${l}] LOWER`, W / 2, by + 58);
     }
 
     // Torpedo ammo pips bottom center
