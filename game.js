@@ -289,6 +289,7 @@
         vx: -8 - Math.random() * 14,
         vy: 3 + Math.random() * 6,
         a: 0.08 + Math.random() * 0.18,
+        drift: Math.random() * Math.PI * 2,
       });
     }
   }
@@ -595,8 +596,8 @@
       }
     }
     for (const s of sediment) {
-      s.x += s.vx * dt;
-      s.y += s.vy * dt;
+      s.x += (s.vx + Math.sin(state.time * 0.65 + s.drift) * 3.5) * dt;
+      s.y += (s.vy + Math.cos(state.time * 0.48 + s.drift) * 1.5) * dt;
       if (s.x < -5) s.x = W + 5;
       if (s.y > H + 5) s.y = -5;
     }
@@ -1243,6 +1244,23 @@
       ctx.stroke();
     }
 
+    // Slow, low-contrast current lines keep the water moving without adding many draw calls.
+    ctx.strokeStyle = bright ? "rgba(110, 220, 220, 0.055)" : "rgba(70, 160, 170, 0.02)";
+    ctx.lineWidth = 1;
+    for (let row = 0; row < 3; row++) {
+      ctx.beginPath();
+      const baseY = 190 + row * 120;
+      for (let x = 110; x <= 890; x += 48) {
+        const waveY =
+          baseY +
+          Math.sin(x * 0.014 - state.time * 0.55 + row * 1.7) * 3 +
+          Math.sin(x * 0.027 + state.time * 0.3 + row) * 1.4;
+        if (x === 110) ctx.moveTo(x, waveY);
+        else ctx.lineTo(x, waveY);
+      }
+      ctx.stroke();
+    }
+
     // Volumetric light shafts from above
     for (let i = 0; i < 4; i++) {
       const sx = 140 + i * 225 + Math.sin(state.time * 0.28 + i) * 26;
@@ -1370,11 +1388,21 @@
       ctx.fill();
     }
     for (const b of bubbles) {
-      ctx.strokeStyle = bright ? "rgba(155, 245, 240, 0.36)" : "rgba(115, 205, 205, 0.12)";
+      const pulse = 0.32 + Math.sin(state.time * 2 + b.drift) * 0.04;
+      const radius = b.r * (0.96 + Math.sin(state.time * 1.6 + b.drift) * 0.04);
+      ctx.strokeStyle = bright
+        ? `rgba(155, 245, 240, ${pulse})`
+        : `rgba(115, 205, 205, ${pulse * 0.38})`;
       ctx.lineWidth = 1;
       ctx.beginPath();
-      ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
+      ctx.arc(b.x, b.y, radius, 0, Math.PI * 2);
       ctx.stroke();
+      if (b.r > 2.5) {
+        ctx.strokeStyle = bright ? "rgba(220, 255, 255, 0.38)" : "rgba(175, 225, 225, 0.12)";
+        ctx.beginPath();
+        ctx.arc(b.x - radius * 0.18, b.y - radius * 0.18, radius * 0.58, Math.PI * 1.1, Math.PI * 1.65);
+        ctx.stroke();
+      }
     }
   }
 
